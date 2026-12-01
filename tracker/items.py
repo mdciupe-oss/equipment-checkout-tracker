@@ -346,7 +346,7 @@ def retire(item_id):
             release_if_overdue(item_id)
             retired = change_status(item_id, STATUS_AVAILABLE, STATUS_RETIRED)
         if retired:
-            flash(f"Retired \"{item['name']}\".")
+            flash(f"Retired \"{item['name']}\" (asset tag {item['asset_tag']}).")
         else:
             flash(f"\"{item['name']}\" was just changed by someone else and was not retired.")
     return redirect(url_for("items.index"))
@@ -360,11 +360,11 @@ def reactivate(item_id):
     else:
         with get_db():
             change_status(item_id, STATUS_RETIRED, STATUS_AVAILABLE)
+        message = f"Reactivated \"{item['name']}\" (asset tag {item['asset_tag']}). "
         if item["condition"] == CONDITION_NEEDS_REPAIR:
-            flash(f"Reactivated \"{item['name']}\". It still needs repair: "
-                  "edit its condition before checking it out.")
+            flash(message + "It still needs repair: edit its condition before checking it out.")
         else:
-            flash(f"Reactivated \"{item['name']}\". It is available again.")
+            flash(message + "It is available again.")
     return redirect(url_for("items.index"))
 
 

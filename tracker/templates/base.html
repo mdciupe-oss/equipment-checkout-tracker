@@ -17,6 +17,11 @@
     button { margin-top: 1rem; padding: .45rem 1rem; }
     .error { color: #b00020; margin: .2rem 0 0; }
     .flash { background: #e6f4ea; padding: .5rem .75rem; border-radius: 4px; }
+    dialog.confirm { box-sizing: border-box; width: 28rem; max-width: calc(100vw - 2rem); padding: 1.25rem;
+                     border: 1px solid #888; border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+    dialog.confirm p { margin: 0 0 1.2rem; overflow-wrap: anywhere; }
+    dialog.confirm .actions { justify-content: flex-end; }
+    dialog.confirm::backdrop { background: rgba(0, 0, 0, .35); }
     .idle-warning { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; margin: 0 auto; max-width: 40rem;
                     background: #fff4ce; border: 1px solid #b58900; border-radius: 4px; padding: .75rem 1rem; }
     .actions { display: flex; gap: .4rem; align-items: center; }
@@ -46,7 +51,7 @@
     {% if g.user %}
       <a href="{{ url_for('items.index') }}">Equipment</a>
       <a href="{{ url_for('checkouts.index') }}">Checked out</a>
-      <span class="nav-user">{{ g.user.username }} ({{ g.user.department_name }})</span>
+      <span class="nav-user">{{ g.user.username }} ({{ g.user.department_name }}{% if g.user.role == "admin" %}, admin{% endif %})</span>
       <form method="post" action="{{ url_for('auth.logout') }}" class="nav-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit">Log out</button>
@@ -64,6 +69,7 @@
 
   <main>{% block content %}{% endblock %}</main>
 
+  <script src="{{ url_for('static', filename='confirm.js') }}"></script>
   <script src="{{ url_for('static', filename='unsaved_changes.js') }}"></script>
   {% if g.user %}<script src="{{ url_for('static', filename='idle_logout.js') }}"></script>{% endif %}
 </body>

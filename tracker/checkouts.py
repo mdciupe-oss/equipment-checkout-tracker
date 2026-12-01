@@ -161,7 +161,8 @@ def check_in(item_id):
     if refusal:
         flash(refusal)
     elif return_item(item_id, checkout["id"]):
-        flash(f"Returned \"{item['name']}\". It is available again.")
+        flash(f"Returned \"{item['name']}\" (asset tag {item['asset_tag']}). "
+              "It is available again.")
     else:
         flash(f"\"{item['name']}\" was just changed by someone else and was not returned.")
     return redirect(url_for("checkouts.index"))

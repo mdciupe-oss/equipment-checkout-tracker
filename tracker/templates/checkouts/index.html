@@ -18,7 +18,8 @@
             <td>{{ c.checked_out_by }}</td>
             <td class="actions">
               {% if can_return(c.checked_out_by_id) %}
-              <form method="post" action="{{ url_for('checkouts.check_in', item_id=c.item_id) }}">
+              <form method="post" action="{{ url_for('checkouts.check_in', item_id=c.item_id) }}"
+                    data-confirm="{{ 'Return "' ~ c.name ~ '" (asset tag ' ~ c.asset_tag ~ '), checked out by ' ~ c.checked_out_by ~ '?' }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit">Return</button>
               </form>

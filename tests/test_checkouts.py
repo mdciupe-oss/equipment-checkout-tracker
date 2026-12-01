@@ -434,6 +434,63 @@ def test_return_button_only_for_people_who_can_use_it(app, alice, colleague, adm
     assert "alice" in colleague_page  # says who has it instead
 
 
+def action_form(client, path, item_id, action):
+    """The opening tag of the form around a Return, Retire or Reactivate button."""
+    [tag] = re.findall(rf'<form[^>]*/items/{item_id}/{action}"[^>]*>', client.get(path).text)
+    return tag
+
+
+@pytest.mark.parametrize("path", ["/items/", "/checkouts/"])
+def test_return_asks_for_confirmation_naming_the_item(app, alice, admin, path):
+    check_out(alice, item(app)["id"])
+
+    for client in (alice, admin):
+        assert "confirm.js" in client.get(path).text
+        assert ('data-confirm="Return &#34;Library Laptop&#34; (asset tag LIB-001),'
+                ' checked out by alice?"') in action_form(client, path, item(app)["id"], "return")
+
+
+@pytest.mark.parametrize("condition, outcome", [
+    ("Good", "It will be available again."),
+    ("Needs repair", "It still needs repair, so it can&#39;t be checked out yet."),
+])
+def test_retire_and_reactivate_ask_and_report_naming_the_item(app, alice, condition, outcome):
+    item_id = item(app)["id"]
+    set_condition(alice, item_id, condition)
+    label = "&#34;Library Laptop&#34; (asset tag LIB-001)"
+
+    assert (f'data-confirm="Retire {label}? It will stay in the list but can no longer be edited."'
+            in action_form(alice, "/items/", item_id, "retire"))
+    page = alice.post(f"/items/{item_id}/retire", follow_redirects=True)
+    assert f"Retired {label}." in flashes(page)
+
+    assert (f'data-confirm="Reactivate {label}? {outcome}"'
+            in action_form(alice, "/items/", item_id, "reactivate"))
+    page = alice.post(f"/items/{item_id}/reactivate", follow_redirects=True)
+    assert f"Reactivated {label}." in flashes(page)
+
+
+def test_return_message_includes_the_asset_tag(app, alice):
+    check_out(alice, item(app)["id"])
+
+    response = give_back(alice, item(app)["id"], follow_redirects=True)
+
+    assert "Returned &#34;Library Laptop&#34; (asset tag LIB-001)." in flashes(response)
+
+
+@pytest.mark.parametrize("path", ["/items/", "/checkouts/"])
+def test_item_name_cannot_become_code_in_the_confirmation(app, alice, path):
+    name = """x'); alert(1); ('"><script>alert(2)</script>"""
+    edit(alice, item(app), name=name)
+    check_out(alice, item(app)["id"])
+
+    page = alice.get(path).text
+
+    assert "<script>alert(2)" not in page
+    # No script is built from the name; it only appears as escaped text.
+    assert not re.search(r"<[^>]*\son\w+=", page)
+
+
 # --- Editing while checked out: only the condition --------------------------
 
 LOCKED_NOTE = "Only the condition can be changed until it's returned."
@@ -855,6 +912,7 @@ def test_retiring_an_overdue_item_ends_its_checkout(app, colleague, overdue_item
     [record] = history(app)
     assert record["returned_at"] is not None
     assert record["ended_automatically"] == 1
+    colleague.get("/items/")  # clear the one-time "Retired" message, which has the tag
     assert b"LIB-001" not in colleague.get("/checkouts/").data
 
 

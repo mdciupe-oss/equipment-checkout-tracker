@@ -12,7 +12,9 @@
 {% endmacro %}
 
 {% macro post_button(label, url, question=None) %}
-  <form method="post" action="{{ url }}"{% if question %} onsubmit="return confirm('{{ question }}');"{% endif %}>
+  {# The question is a data attribute (see confirm.js), never part of a script:
+     it contains an item name, which could otherwise run as code. #}
+  <form method="post" action="{{ url }}"{% if question %} data-confirm="{{ question }}"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button type="submit">{{ label }}</button>
   </form>
@@ -30,6 +32,7 @@
       </thead>
       <tbody>
         {% for item in items %}
+          {% set label = '"' ~ item.name ~ '" (asset tag ' ~ item.asset_tag ~ ')' %}
           <tr{% if item.status == "Retired" %} class="retired"{% elif item.overdue %} class="overdue"{% endif %}>
             <td>{{ item.name }}</td>
             <td>{{ item.category }}</td>
@@ -58,7 +61,8 @@
                 {% if item.return_refusal %}
                   {{ disabled("Return", item.return_refusal) }}
                 {% else %}
-                  {{ post_button("Return", url_for("checkouts.check_in", item_id=item.id)) }}
+                  {{ post_button("Return", url_for("checkouts.check_in", item_id=item.id),
+                                 "Return " ~ label ~ ", checked out by " ~ item.checked_out_by ~ "?") }}
                 {% endif %}
 
                 {% if item.edit_refusal %}
@@ -69,12 +73,14 @@
 
                 {% if item.status == "Retired" %}
                   {{ post_button("Reactivate", url_for("items.reactivate", item_id=item.id),
-                                 "Reactivate this item? It will be available again.") }}
+                                 "Reactivate " ~ label ~ "? "
+                                 ~ ("It still needs repair, so it can't be checked out yet."
+                                    if item.condition == "Needs repair" else "It will be available again.")) }}
                 {% elif item.retire_refusal %}
                   {{ disabled("Retire", item.retire_refusal) }}
                 {% else %}
                   {{ post_button("Retire", url_for("items.retire", item_id=item.id),
-                                 "Retire this item? It will stay in the list but can no longer be edited.") }}
+                                 "Retire " ~ label ~ "? It will stay in the list but can no longer be edited.") }}
                 {% endif %}
               </div>
             </td>
