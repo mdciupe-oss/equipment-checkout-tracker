@@ -41,6 +41,16 @@ Start the app, then open http://127.0.0.1:5000 and register an account:
 
 The database (`instance/tracker.sqlite`) and its tables are created automatically on first start.
 
+## Make someone an admin
+
+Register the account first, then run this from the project folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app tracker make-admin <username>
+```
+
+It takes effect on that user's next click.
+
 ## Run the tests
 
 ```powershell

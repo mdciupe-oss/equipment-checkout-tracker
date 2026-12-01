@@ -1,6 +1,7 @@
 import sqlite3
 import time
 
+import click
 from flask import (
     Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for,
 )
@@ -8,7 +9,8 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from .db import get_db
 
-bp = Blueprint("auth", __name__, url_prefix="/auth")
+# cli_group=None: commands are "flask make-admin", not "flask auth make-admin".
+bp = Blueprint("auth", __name__, url_prefix="/auth", cli_group=None)
 
 ROLE_USER = "user"
 ROLE_ADMIN = "admin"
@@ -58,6 +60,27 @@ def create_user(username, password, department_id):
         (username, generate_password_hash(password), department_id),
     )
     db.commit()
+
+
+# --- Command line ----------------------------------------------------------
+
+@bp.cli.command("make-admin")
+@click.argument("username")
+def make_admin(username):
+    """Give an existing, active account the admin role."""
+    user = get_user_by_username(username.strip())
+    if user is None:
+        raise click.ClickException(f"There is no account named \"{username}\".")
+    if not user["is_active"]:
+        raise click.ClickException(f"The account \"{user['username']}\" is inactive.")
+    if user["role"] == ROLE_ADMIN:
+        click.echo(f"\"{user['username']}\" is already an admin.")
+        return
+
+    db = get_db()
+    db.execute("UPDATE user_account SET role = ? WHERE id = ?", (ROLE_ADMIN, user["id"]))
+    db.commit()
+    click.echo(f"\"{user['username']}\" is now an admin.")
 
 
 # --- Login state -----------------------------------------------------------
