@@ -16,3 +16,6 @@
 [ ] An admin can deactivate a user; a deactivated user cannot log in.
 [ ] An admin can change a user’s department.
 [ ] An admin can view and edit equipment in every department, including retired items.
+[ ] An item that's already checked out, retired, or needs repair cannot be checked out.
+[ ] A user can change their own password after entering the current one.
+[ ] An admin can reset a user's password; the user must choose a new one at the next login.
