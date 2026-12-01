@@ -1,4 +1,5 @@
 """Migration 1: existing equipment gets a department, nothing is lost.
+Migration 2: checkouts can be marked as ended automatically, nothing is lost.
 
 Each test builds a database with an OLD table structure (copied exactly from
 earlier commits), fills it, then starts the real app on it, which is when
@@ -201,6 +202,88 @@ def test_users_are_kept(tmp_path, monkeypatch):
     start_app(tmp_path, path)
 
     assert query(path, "SELECT * FROM user_account") == before
+
+
+# --- Migration 2: checkouts can end automatically --------------------------
+
+# Version 1 with the first checkout table, before ended_automatically.
+VERSION_1 = OLD_WITH_LOGIN.replace(
+    "    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP\n);",
+    "    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,\n"
+    "    department_id  INTEGER NOT NULL REFERENCES department (id)\n);", 1,
+) + """
+CREATE INDEX equipment_item_department ON equipment_item (department_id);
+CREATE TABLE IF NOT EXISTS checkout (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id         INTEGER NOT NULL REFERENCES equipment_item (id),
+    borrower        TEXT NOT NULL,
+    due_date        TEXT NOT NULL,
+    checked_out_by  INTEGER NOT NULL REFERENCES user_account (id),
+    checked_out_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    returned_at     TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_open_per_item
+    ON checkout (item_id) WHERE returned_at IS NULL;
+INSERT INTO user_account (username, password_hash, department_id) VALUES ('carol', 'x', 1);
+PRAGMA user_version = 1;
+"""
+CHECKOUT_COLUMNS = "id, item_id, borrower, due_date, checked_out_by, checked_out_at, returned_at"
+OLD_CHECKOUTS = [
+    (1, 1, "Pat Visitor", "2026-11-10", 1, "2026-11-05 08:00:00", "2026-11-09 17:00:00"),
+    (2, 1, "carol", "2026-11-20", 1, "2026-11-12 08:00:00", None),  # still open
+]
+
+
+@pytest.fixture
+def version_1_db(tmp_path, monkeypatch):
+    monkeypatch.delenv("TRACKER_SECRET_KEY", raising=False)
+    path = tmp_path / "tracker.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(VERSION_1)
+    conn.executemany(
+        f"INSERT INTO equipment_item ({OLD_COLUMNS}, department_id) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+        OLD_ITEMS)
+    conn.execute("UPDATE equipment_item SET status = 'Checked out' WHERE id = 1")
+    conn.executemany(f"INSERT INTO checkout ({CHECKOUT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     OLD_CHECKOUTS)
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db):
+    before = everything(version_1_db)
+
+    start_app(tmp_path, version_1_db)
+
+    after = everything(version_1_db)
+    assert query(version_1_db, f"SELECT {CHECKOUT_COLUMNS} FROM checkout") == OLD_CHECKOUTS
+    assert query(version_1_db, "SELECT ended_automatically FROM checkout") == [(0,), (0,)]
+    for table in set(before) - {"checkout", "user_version"}:
+        assert after[table] == before[table], table
+    assert after["user_version"] == [(2,)]
+
+
+def test_version_1_backup_then_second_run_changes_nothing(tmp_path, version_1_db):
+    start_app(tmp_path, version_1_db)
+    after_first = everything(version_1_db)
+    [backup] = tmp_path.glob("*.before-migration-*.sqlite")
+    assert query(backup, "SELECT * FROM checkout") == OLD_CHECKOUTS
+    assert query(backup, "PRAGMA user_version") == [(1,)]
+
+    start_app(tmp_path, version_1_db)
+
+    assert everything(version_1_db) == after_first
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert run_migrations(str(version_1_db)) == []
+
+
+def test_version_1_ends_up_with_the_same_structure_as_new(tmp_path, version_1_db):
+    new_path = tmp_path / "fresh.sqlite"
+    start_app(tmp_path, new_path)
+    start_app(tmp_path, version_1_db)
+
+    assert structure(version_1_db) == structure(new_path)
 
 
 # --- New databases --------------------------------------------------------

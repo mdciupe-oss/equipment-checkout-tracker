@@ -10,7 +10,7 @@
   <form method="post" novalidate>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="username">Username</label>
-    <input id="username" name="username" value="{{ data.username }}" autocomplete="username">
+    <input id="username" name="username" value="{{ data.username }}" autocomplete="username" autofocus>
     {% if errors.username %}<p class="error">{{ errors.username }}</p>{% endif %}
 
     <label for="password">Password <small>(at least {{ min_length }} characters)</small></label>

@@ -2,6 +2,8 @@ import pytest
 
 from tracker.db import get_db
 
+from conftest import flashes
+
 pytestmark = pytest.mark.usefixtures("logged_in")
 
 
@@ -56,7 +58,7 @@ def test_opening_edit_form_for_retired_item_is_rejected(client, item):
     response = client.get(f"/items/{item['id']}/edit", follow_redirects=True)
 
     assert response.request.path == "/items/"
-    assert b"Retired items can&#39;t be edited." in response.data
+    assert "Retired items can&#39;t be edited." in flashes(response)
     assert b"Save changes" not in response.data
 
 
@@ -72,7 +74,7 @@ def test_submitting_edit_for_retired_item_is_rejected(client, app, item):
     )
 
     assert response.request.path == "/items/"
-    assert b"Retired items can&#39;t be edited." in response.data
+    assert "Retired items can&#39;t be edited." in flashes(response)
     assert dict(get_row(app, item["id"])) == dict(before)
 
 

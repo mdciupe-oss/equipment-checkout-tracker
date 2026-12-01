@@ -1,7 +1,8 @@
 import sqlite3
+import time
 
 from flask import (
-    Blueprint, flash, g, redirect, render_template, request, session, url_for,
+    Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -25,13 +26,6 @@ def list_departments():
     ).fetchall()
 
 
-def department_exists(department_id):
-    row = get_db().execute(
-        "SELECT 1 FROM department WHERE id = ?", (department_id,)
-    ).fetchone()
-    return row is not None
-
-
 def get_user_by_username(username):
     return get_db().execute(
         "SELECT * FROM user_account WHERE username = ?", (username,)
@@ -48,6 +42,14 @@ def get_user(user_id):
     ).fetchone()
 
 
+def list_active_users():
+    return get_db().execute(
+        "SELECT u.id, u.username, d.name AS department_name"
+        " FROM user_account u JOIN department d ON d.id = u.department_id"
+        " WHERE u.is_active = 1 ORDER BY u.username COLLATE NOCASE"
+    ).fetchall()
+
+
 def create_user(username, password, department_id):
     db = get_db()
     db.execute(
@@ -60,27 +62,61 @@ def create_user(username, password, department_id):
 
 # --- Login state -----------------------------------------------------------
 
+def now():
+    """Seconds since 1970. One place, so tests can set it."""
+    return time.time()
+
+
+# Don't rewrite the cookie for every request when someone clicks quickly.
+ACTIVITY_RECORDED_EVERY = 5  # seconds
+
+
 @bp.before_app_request
 def load_logged_in_user():
     """Make the current user (or None) available as g.user on every request."""
+    g.user = None
     user_id = session.get("user_id")
-    g.user = get_user(user_id) if user_id is not None else None
-    if g.user is not None and not g.user["is_active"]:
+    if user_id is None or request.endpoint == "static":
+        return
+
+    minutes = current_app.config["IDLE_LOGOUT_MINUTES"]
+    idle_seconds = now() - session.get("last_active", 0)
+    if idle_seconds > minutes * 60:
+        session.clear()
+        flash(f"You were logged out after {minutes} minutes of inactivity. "
+              "Please log in again.")
+        return
+
+    user = get_user(user_id)
+    if user is None or not user["is_active"]:
         # Account was deactivated after logging in: end the session.
         session.clear()
-        g.user = None
+        return
+
+    g.user = user
+    if idle_seconds >= ACTIVITY_RECORDED_EVERY:
+        session["last_active"] = now()
+
+
+PROTECTED_BLUEPRINTS = set()
 
 
 def require_login_for_blueprint(blueprint):
-    """Protect every route of a blueprint, including ones added later.
+    """Protect every route of a blueprint, including ones added later."""
+    PROTECTED_BLUEPRINTS.add(blueprint.name)
 
-    Logged-out visitors are sent to the login page, which returns them to the
-    page they asked for afterwards.
-    """
     @blueprint.before_request
     def check_login():
         if g.user is None:
-            return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
+            return redirect_to_login()
+
+
+def redirect_to_login():
+    """Login returns the visitor to the page they asked for, if it is a page
+    (Retire or Return, for example, are actions that can't be opened)."""
+    is_page = "GET" in request.url_rule.methods
+    return redirect(url_for(
+        "auth.login", next=request.full_path.rstrip("?") if is_page else None))
 
 
 def is_safe_next(target):
@@ -107,7 +143,7 @@ def validate_registration(data):
     elif data["password"] != data["confirm_password"]:
         errors["confirm_password"] = "Passwords do not match."
 
-    if not data["department_id"].isdigit() or not department_exists(int(data["department_id"])):
+    if data["department_id"] not in [str(d["id"]) for d in list_departments()]:
         errors["department_id"] = "Choose a department from the list."
     return errors
 
@@ -116,6 +152,9 @@ def validate_registration(data):
 
 @bp.route("/register", methods=["GET", "POST"])
 def register():
+    if g.user is not None:
+        return redirect(url_for("items.index"))
+
     data = {"username": "", "department_id": ""}
     errors = {}
 
@@ -148,8 +187,10 @@ def register():
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
+    if g.user is not None:
+        return redirect(url_for("items.index"))
+
     next_url = request.values.get("next", "")
-    username = ""
     error = None
 
     if request.method == "POST":
@@ -164,15 +205,28 @@ def login():
         else:
             session.clear()
             session["user_id"] = user["id"]
+            session["last_active"] = now()
             return redirect(next_url if is_safe_next(next_url) else url_for("items.index"))
 
+    # The username is not filled in again: we don't say which part was wrong.
     return render_template(
-        "auth/login.html", username=username, error=error, next_url=next_url
+        "auth/login.html", error=error, next_url=next_url
     ), (401 if error else 200)
+
+
+@bp.route("/ping")
+def ping():
+    """Called by idle_logout.js while someone is typing or moving the mouse.
+    Like any request, it counts as activity (see load_logged_in_user)."""
+    return "", (204 if g.user is not None else 401)
 
 
 @bp.route("/logout", methods=["POST"])
 def logout():
-    session.clear()
-    flash("You have been logged out.")
+    # Works without a CSRF token (see create_app). A request without a login
+    # must leave the session alone: a form on another site arrives without the
+    # cookie, and replacing the cookie here would log the person out.
+    if g.user is not None:
+        session.clear()
+        flash("You have been logged out.")
     return redirect(url_for("home"))

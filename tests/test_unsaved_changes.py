@@ -52,6 +52,35 @@ def test_rejected_edit_form_starts_as_unsaved(client):
     assert b"data-start-dirty" in response.data
 
 
+SAVE_WHEN_CHANGED = b'<button type="submit" data-disable-until-changed>Save changes</button>'
+
+
+def test_only_the_edit_form_disables_its_button_until_changed(client):
+    add_item(client)
+
+    assert SAVE_WHEN_CHANGED in client.get("/items/1/edit").data
+    for path in ("/items/new", "/items/1/checkout"):
+        assert b"data-disable-until-changed" not in client.get(path).data
+
+
+def test_checkout_form_disables_its_button_until_both_fields_are_set(client):
+    add_item(client)
+
+    page = client.get("/items/1/checkout").text
+
+    assert '<button type="submit" data-disable-until-complete>Check out</button>' in page
+    for field in ("borrower_id", "due_date"):
+        [line] = [line for line in page.splitlines() if f'id="{field}"' in line]
+        assert " required>" in line
+
+
+@pytest.mark.parametrize("path", ["/items/new", "/items/1/edit", "/items/1/checkout"])
+def test_cancel_is_a_button_on_every_form(client, path):
+    add_item(client)
+
+    assert b'<a class="button" href="/items/">Cancel</a>' in client.get(path).data
+
+
 def test_unsaved_changes_script_is_served(client):
     response = client.get("/static/unsaved_changes.js")
 

@@ -42,3 +42,23 @@ CREATE TABLE IF NOT EXISTS user_account (
     is_active      INTEGER NOT NULL DEFAULT 1,
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- One row per checkout, kept forever. returned_at is empty while it is open.
+-- ended_automatically = 1 means nobody returned it: it was overdue and the
+-- item was taken by someone else (or retired) at the time in returned_at.
+-- Times are UTC; due_date is a plain date (YYYY-MM-DD).
+-- Keep in step with migration 2 in tracker/migrations.py.
+CREATE TABLE IF NOT EXISTS checkout (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    item_id         INTEGER NOT NULL REFERENCES equipment_item (id),
+    borrower        TEXT NOT NULL,
+    due_date        TEXT NOT NULL,
+    checked_out_by  INTEGER NOT NULL REFERENCES user_account (id),
+    checked_out_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    returned_at     TEXT,
+    ended_automatically INTEGER NOT NULL DEFAULT 0
+);
+
+-- An item can have many past checkouts but only one that is still open.
+CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_open_per_item
+    ON checkout (item_id) WHERE returned_at IS NULL;

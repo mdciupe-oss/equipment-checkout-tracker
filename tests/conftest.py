@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from werkzeug.security import generate_password_hash
 
@@ -50,6 +52,11 @@ def make_user(app):
             db.commit()
             return cur.lastrowid
     return _make_user
+
+
+def flashes(response):
+    """The one-time messages on a page (not its other text, e.g. tooltips)."""
+    return " ".join(re.findall(r'<p class="flash">(.*?)</p>', response.text, re.S))
 
 
 def log_in(client, username=TEST_USERNAME, password=TEST_PASSWORD, **kwargs):

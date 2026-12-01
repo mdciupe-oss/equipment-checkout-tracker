@@ -94,9 +94,25 @@ def migration_1_equipment_department(conn):
     )
 
 
+# --- Migration 2: checkouts can end automatically --------------------------
+
+def migration_2_changes_data(conn):
+    """True if this database still has the old checkout table."""
+    return "ended_automatically" not in _columns(conn, "checkout")
+
+
+def migration_2_ended_automatically(conn):
+    """Add a yes/no column to checkout. Existing checkouts get 0 (no)."""
+    if migration_2_changes_data(conn):
+        conn.execute(
+            "ALTER TABLE checkout ADD COLUMN ended_automatically INTEGER NOT NULL DEFAULT 0"
+        )
+
+
 # (version, "will it change existing data?" check, the migration itself)
 MIGRATIONS = [
     (1, migration_1_changes_data, migration_1_equipment_department),
+    (2, migration_2_changes_data, migration_2_ended_automatically),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

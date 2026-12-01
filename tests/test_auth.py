@@ -46,6 +46,10 @@ def user_count(app):
     ("POST", "/items/1/edit"),
     ("POST", "/items/1/retire"),
     ("POST", "/items/1/reactivate"),
+    ("GET", "/checkouts/"),
+    ("GET", "/items/1/checkout"),
+    ("POST", "/items/1/checkout"),
+    ("POST", "/items/1/return"),
 ])
 def test_logged_out_visitor_is_redirected_to_login(client, method, path):
     response = client.open(path, method=method)
@@ -62,6 +66,15 @@ def test_logged_out_visitor_cannot_add_item(client, app):
     with app.app_context():
         count = get_db().execute("SELECT COUNT(*) FROM equipment_item").fetchone()[0]
     assert count == 0
+
+
+@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
+def test_form_starts_in_the_username_field(client, path):
+    page = client.get(path).text
+
+    assert page.count(" autofocus") == 1
+    [username_field] = [line for line in page.splitlines() if 'id="username"' in line]
+    assert " autofocus" in username_field
 
 
 def test_home_page_is_public(client):
@@ -156,6 +169,23 @@ def test_wrong_password_is_rejected(client, make_user):
     assert client.get("/items/").status_code == 302  # still logged out
 
 
+@pytest.mark.parametrize("username, password, is_active", [
+    pytest.param(TEST_USERNAME, "wrong-password", True, id="wrong-password"),
+    pytest.param("nobody", TEST_PASSWORD, True, id="unknown-username"),
+    pytest.param(TEST_USERNAME, TEST_PASSWORD, False, id="inactive"),
+])
+def test_failed_login_leaves_the_form_empty(client, make_user, username, password, is_active):
+    make_user(is_active=is_active)
+
+    response = log_in(client, username=username, password=password)
+
+    assert response.status_code == 401
+    assert username not in response.text
+    assert password not in response.text
+    [username_field] = [line for line in response.text.splitlines() if 'id="username"' in line]
+    assert " autofocus" in username_field
+
+
 def test_unknown_username_gets_same_message(client):
     response = log_in(client, username="nobody")
 
@@ -216,6 +246,10 @@ def test_same_password_gives_different_hashes(client, app):
                  id="missing-department"),
     pytest.param({"department_id": "9999"}, b"Choose a department from the list.",
                  id="unknown-department"),
+    pytest.param({"department_id": "²"}, b"Choose a department from the list.",
+                 id="odd-digit-department"),
+    pytest.param({"department_id": "9" * 30}, b"Choose a department from the list.",
+                 id="huge-number-department"),
 ])
 def test_invalid_registration_is_rejected(client, app, overrides, message):
     response = register(client, app, **overrides)

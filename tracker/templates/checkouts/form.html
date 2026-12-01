@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Check out{% endblock %}
+{% block content %}
+  <h1>Check out {{ item.name }}</h1>
+  <p>Asset tag: {{ item.asset_tag }}</p>
+
+  {% if errors %}
+    <p class="error" role="alert">Please fix the problems below.</p>
+  {% endif %}
+
+  <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="borrower_id">Borrower</label>
+    <select id="borrower_id" name="borrower_id" required>
+      {% for u in users %}
+        <option value="{{ u.id }}"{% if u.id|string == data.borrower_id %} selected{% endif %}>{{ u.username }} ({{ u.department_name }})</option>
+      {% endfor %}
+    </select>
+    {% if errors.borrower_id %}<p class="error">{{ errors.borrower_id }}</p>{% endif %}
+
+    <label for="due_date">Due date <small>(up to {{ max_days }} days from today)</small></label>
+    <input id="due_date" name="due_date" type="date" min="{{ min_date }}" max="{{ max_date }}" value="{{ data.due_date }}" required>
+    {% if errors.due_date %}<p class="error">{{ errors.due_date }}</p>{% endif %}
+
+    <div class="actions">
+      <button type="submit" data-disable-until-complete>Check out</button>
+      <a class="button" href="{{ url_for('items.index') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

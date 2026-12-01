@@ -1,9 +1,9 @@
 import os
 
-from flask import Flask, render_template
+from flask import Flask, g, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from . import auth, db, items
+from . import auth, checkouts, db, items
 
 csrf = CSRFProtect()
 
@@ -29,6 +29,13 @@ def create_app(test_config=None, instance_path=None):
         # CSRF tokens stay valid for the whole browser session, so a form
         # left open for a long time can still be submitted.
         WTF_CSRF_TIME_LIMIT=None,
+        # Browsers don't send the login cookie with forms posted by other sites.
+        # This is what protects logging out, which needs no CSRF token.
+        SESSION_COOKIE_SAMESITE="Lax",
+        # Automatic logout after this long without activity.
+        IDLE_LOGOUT_MINUTES=15,
+        # The latest due date is this many days after the day of checkout.
+        MAX_CHECKOUT_DAYS=30,
     )
     app.config.from_pyfile("config.py", silent=True)
 
@@ -43,16 +50,26 @@ def create_app(test_config=None, instance_path=None):
 
     os.makedirs(app.instance_path, exist_ok=True)
 
-    # Every POST (and other data-changing request) must carry a valid token.
+    db.init_app(app)
+    app.register_blueprint(auth.bp)
+
+    # Every POST (and other data-changing request) must carry a valid token,
+    # except logging out: an expired page must never stop someone doing that.
+    # This comes after auth.bp so that g.user is already known during the check.
     csrf.init_app(app)
+    csrf.exempt(auth.logout)
 
     @app.errorhandler(CSRFError)
     def csrf_error(error):
+        # The request itself is refused in every case; only the page differs.
+        if g.user is None and request.blueprint in auth.PROTECTED_BLUEPRINTS:
+            return auth.redirect_to_login()
+        if g.user is not None and request.blueprint == auth.bp.name:
+            return redirect(url_for("items.index"))  # already logged in
         return render_template("errors/csrf.html"), 400
 
-    db.init_app(app)
-    app.register_blueprint(auth.bp)
     app.register_blueprint(items.bp)
+    app.register_blueprint(checkouts.bp)
 
     @app.route("/")
     def home():

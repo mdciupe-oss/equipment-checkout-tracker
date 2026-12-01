@@ -1,45 +1,88 @@
 {% extends "base.html" %}
 {% block title %}Equipment{% endblock %}
+
+{# A greyed-out button. The reason sits on a wrapper because some browsers
+   show no tooltip on a disabled button itself. #}
+{% macro disabled(label, reason) %}
+  <span title="{{ reason }}"><button type="button" disabled>{{ label }}</button></span>
+{% endmacro %}
+
+{% macro link_button(label, url) %}
+  <a class="button" href="{{ url }}">{{ label }}</a>
+{% endmacro %}
+
+{% macro post_button(label, url, question=None) %}
+  <form method="post" action="{{ url }}"{% if question %} onsubmit="return confirm('{{ question }}');"{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">{{ label }}</button>
+  </form>
+{% endmacro %}
+
 {% block content %}
   <h1>Equipment</h1>
-  <p><a href="{{ url_for('items.new') }}">Add an item</a></p>
+  <p><a class="button" href="{{ url_for('items.new') }}">Add an item</a></p>
 
   {% if items %}
+    <div class="table-scroll">
     <table>
       <thead>
-        <tr><th>Name</th><th>Category</th><th>Asset tag</th><th>Condition</th><th>Status</th><th></th></tr>
+        <tr><th>Name</th><th>Category</th><th>Asset tag</th><th>Condition</th><th>Status</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for item in items %}
-          {% set retired = item.status == "Retired" %}
-          <tr{% if retired %} class="retired"{% endif %}>
+          <tr{% if item.status == "Retired" %} class="retired"{% elif item.overdue %} class="overdue"{% endif %}>
             <td>{{ item.name }}</td>
             <td>{{ item.category }}</td>
             <td>{{ item.asset_tag }}</td>
             <td>{{ item.condition }}</td>
             <td>
-              {% if retired %}<span class="badge-retired">Retired</span>{% else %}{{ item.status }}{% endif %}
-            </td>
-            <td class="actions">
-              {% if not retired %}
-                <a href="{{ url_for('items.edit', item_id=item.id) }}">Edit</a>
-                <form method="post" action="{{ url_for('items.retire', item_id=item.id) }}"
-                      onsubmit="return confirm('Retire this item? It will stay in the list but can no longer be edited.');">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit">Retire</button>
-                </form>
+              {% if item.status == "Retired" %}
+                <span class="badge-retired">Retired</span>
+              {% elif item.overdue %}
+                Available (was due back from {{ item.checked_out_by }} {{ item.due_date }})
+                <span class="badge-overdue">Overdue</span>
+              {% elif item.checked_out_by %}
+                Checked out by {{ item.checked_out_by }}, due {{ item.due_date }}
               {% else %}
-                <form method="post" action="{{ url_for('items.reactivate', item_id=item.id) }}"
-                      onsubmit="return confirm('Reactivate this item? It will be available again.');">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit">Reactivate</button>
-                </form>
+                {{ item.status }}
               {% endif %}
+            </td>
+            <td>
+              <div class="actions">
+                {% if item.checkout_refusal %}
+                  {{ disabled("Check out", item.checkout_refusal) }}
+                {% else %}
+                  {{ link_button("Check out", url_for("checkouts.check_out", item_id=item.id)) }}
+                {% endif %}
+
+                {% if item.return_refusal %}
+                  {{ disabled("Return", item.return_refusal) }}
+                {% else %}
+                  {{ post_button("Return", url_for("checkouts.check_in", item_id=item.id)) }}
+                {% endif %}
+
+                {% if item.edit_refusal %}
+                  {{ disabled("Edit", item.edit_refusal) }}
+                {% else %}
+                  {{ link_button("Edit", url_for("items.edit", item_id=item.id)) }}
+                {% endif %}
+
+                {% if item.status == "Retired" %}
+                  {{ post_button("Reactivate", url_for("items.reactivate", item_id=item.id),
+                                 "Reactivate this item? It will be available again.") }}
+                {% elif item.retire_refusal %}
+                  {{ disabled("Retire", item.retire_refusal) }}
+                {% else %}
+                  {{ post_button("Retire", url_for("items.retire", item_id=item.id),
+                                 "Retire this item? It will stay in the list but can no longer be edited.") }}
+                {% endif %}
+              </div>
             </td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+    </div>
   {% else %}
     <p>No equipment yet.</p>
   {% endif %}

@@ -2,16 +2,19 @@ import sqlite3
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from .auth import require_login_for_blueprint
+from . import dates
+from .auth import ROLE_ADMIN, require_login_for_blueprint
 from .db import get_db
 
 bp = Blueprint("items", __name__, url_prefix="/items")
 require_login_for_blueprint(bp)
 
-CONDITIONS = ["Good", "Fair", "Needs repair"]
+CONDITION_NEEDS_REPAIR = "Needs repair"
+CONDITIONS = ["Good", "Fair", CONDITION_NEEDS_REPAIR]
 STATUS_AVAILABLE = "Available"
+STATUS_CHECKED_OUT = "Checked out"
 STATUS_RETIRED = "Retired"
-STATUSES = [STATUS_AVAILABLE, STATUS_RETIRED]
+STATUSES = [STATUS_AVAILABLE, STATUS_CHECKED_OUT, STATUS_RETIRED]
 
 
 # --- Access rule -----------------------------------------------------------
@@ -27,27 +30,55 @@ def item_scope():
     return "department_id = ?", [g.user["department_id"]]
 
 
+def can_return(checked_out_by_id):
+    """THE rule for who may return an item: whoever checked it out, or an admin.
+
+    This comes on top of item_scope(), which decides who can reach the item.
+    """
+    return g.user["role"] == ROLE_ADMIN or g.user["id"] == checked_out_by_id
+
+
 # --- Data access -----------------------------------------------------------
 
 ITEM_COLUMNS = "id, name, category, asset_tag, condition, status, department_id"
 
 
-def list_items():
+def _select_items(ending, ending_params=()):
+    """Items the user may access, each with its open checkout (or None)."""
     condition, params = item_scope()
-    return get_db().execute(
-        f"SELECT {ITEM_COLUMNS} FROM equipment_item"
-        f" WHERE {condition} ORDER BY name COLLATE NOCASE",
-        params,
+    rows = get_db().execute(
+        "SELECT i.*, c.id AS checkout_id, c.due_date,"
+        " c.checked_out_by AS checked_out_by_id, u.username AS checked_out_by"
+        f" FROM (SELECT {ITEM_COLUMNS} FROM equipment_item WHERE {condition}) i"
+        " LEFT JOIN checkout c ON c.item_id = i.id AND c.returned_at IS NULL"
+        f" LEFT JOIN user_account u ON u.id = c.checked_out_by {ending}",
+        [*params, *ending_params],
     ).fetchall()
+    return [_with_effective_status(row) for row in rows]
+
+
+def _with_effective_status(row):
+    """THE rule that an overdue item is available to everyone again.
+
+    "status" is how the item behaves; "stored_status" is what the database
+    says. They differ only while an overdue checkout is still open, which
+    release_if_overdue() ends as soon as someone takes or retires the item.
+    """
+    item = {**dict(row), "stored_status": row["status"], "overdue": False}
+    if row["status"] == STATUS_CHECKED_OUT and row["checkout_id"] is not None:
+        item["overdue"] = dates.is_overdue(row["due_date"])
+        if item["overdue"]:
+            item["status"] = STATUS_AVAILABLE
+    return item
+
+
+def list_items():
+    return _select_items("ORDER BY i.name COLLATE NOCASE")
 
 
 def get_item(item_id):
     """The item, or None if it doesn't exist OR the user may not access it."""
-    condition, params = item_scope()
-    return get_db().execute(
-        f"SELECT {ITEM_COLUMNS} FROM equipment_item WHERE id = ? AND {condition}",
-        [item_id, *params],
-    ).fetchone()
+    return next(iter(_select_items("WHERE i.id = ?", [item_id])), None)
 
 
 def asset_tag_exists(asset_tag, exclude_id=None):
@@ -75,26 +106,56 @@ def insert_item(name, category, asset_tag, condition):
     db.commit()
 
 
-def update_item(item_id, name, category, asset_tag, condition):
+def update_item(item, name, category, asset_tag, condition):
+    """Returns False, changing nothing, if the item's status or checkout is no
+    longer the same as in item.
+
+    Which fields may be edited depends on those, so an item that was checked
+    out or retired a moment ago must not be saved under the old rules.
+    """
     # The scope is applied again here as a second line of defence.
     scope, params = item_scope()
     db = get_db()
-    db.execute(
-        "UPDATE equipment_item SET name = ?, category = ?, asset_tag = ?, condition = ?"
-        f" WHERE id = ? AND {scope}",
-        [name, category, asset_tag, condition, item_id, *params],
-    )
-    db.commit()
+    with db:
+        cursor = db.execute(
+            "UPDATE equipment_item SET name = ?, category = ?, asset_tag = ?, condition = ?"
+            " WHERE id = ? AND status = ?"
+            " AND (SELECT c.id FROM checkout c WHERE c.item_id = equipment_item.id"
+            f" AND c.returned_at IS NULL) IS ? AND {scope}",
+            [name, category, asset_tag, condition,
+             item["id"], item["stored_status"], item["checkout_id"], *params],
+        )
+    return cursor.rowcount == 1
 
 
-def set_status(item_id, status):
+def release_if_overdue(item_id):
+    """End the item's open checkout if it is overdue. The caller commits.
+
+    Call this first when taking or retiring an item, in the same transaction.
+    """
     scope, params = item_scope()
-    db = get_db()
-    db.execute(
-        f"UPDATE equipment_item SET status = ? WHERE id = ? AND {scope}",
-        [status, item_id, *params],
+    ended = get_db().execute(
+        "UPDATE checkout SET returned_at = CURRENT_TIMESTAMP, ended_automatically = 1"
+        " WHERE item_id = ? AND returned_at IS NULL AND due_date < ?"
+        f" AND item_id IN (SELECT id FROM equipment_item WHERE {scope})",
+        [item_id, dates.today().isoformat(), *params],
+    ).rowcount
+    if ended:
+        change_status(item_id, STATUS_CHECKED_OUT, STATUS_AVAILABLE)
+
+
+def change_status(item_id, from_status, to_status):
+    """Move an item from one status to another. The caller commits.
+
+    Returns False, changing nothing, if the item is no longer in from_status
+    (e.g. someone else changed it a moment ago).
+    """
+    scope, params = item_scope()
+    cursor = get_db().execute(
+        f"UPDATE equipment_item SET status = ? WHERE id = ? AND status = ? AND {scope}",
+        [to_status, item_id, from_status, *params],
     )
-    db.commit()
+    return cursor.rowcount == 1
 
 
 def get_item_or_404(item_id):
@@ -144,11 +205,76 @@ def validate_item(data, item_id=None):
     return errors
 
 
+# These identify what was lent, so they can't change until the item is back.
+LOCKED_WHILE_CHECKED_OUT = ("name", "category", "asset_tag")
+
+
+def locked_field_errors(item, data):
+    """Errors for locked fields that were changed on a checked-out item."""
+    if item["status"] != STATUS_CHECKED_OUT:
+        return {}
+    return {
+        field: "This can't be changed while the item is checked out."
+        for field in LOCKED_WHILE_CHECKED_OUT
+        if data[field] != item[field]
+    }
+
+
+# --- Which actions are refused, and why --------------------------------------
+# Used by the views to refuse an action AND by the list page to grey out its
+# button, so the two can't disagree. Each returns None if the action is fine.
+
+def checkout_refusal(item):
+    if item["status"] == STATUS_CHECKED_OUT:
+        return f"\"{item['name']}\" is already checked out."
+    if item["status"] == STATUS_RETIRED:
+        return f"\"{item['name']}\" is retired and can't be checked out."
+    if item["condition"] == CONDITION_NEEDS_REPAIR:
+        return f"\"{item['name']}\" needs repair and can't be checked out."
+    return None
+
+
+def return_refusal(item, checkout):
+    """checkout: the open checkout, or None if the item isn't checked out."""
+    if checkout is None:
+        return f"\"{item['name']}\" is not checked out."
+    if not can_return(checkout["checked_out_by_id"]):
+        return (f"\"{item['name']}\" was checked out by {checkout['checked_out_by']}. "
+                "Only they or an admin can return it.")
+    return None
+
+
+def edit_refusal(item):
+    if item["status"] == STATUS_RETIRED:
+        return f"\"{item['name']}\" is retired. Retired items can't be edited."
+    return None
+
+
+def retire_refusal(item):
+    if item["status"] == STATUS_RETIRED:
+        return f"\"{item['name']}\" is already retired."
+    if item["status"] == STATUS_CHECKED_OUT:
+        return f"\"{item['name']}\" is checked out. Return it before retiring it."
+    return None
+
+
+def list_row(item):
+    """One line of the equipment list, with the reason each action is refused."""
+    checkout = item if item["checkout_id"] is not None else None
+    return {
+        **item,
+        "checkout_refusal": checkout_refusal(item),
+        "return_refusal": return_refusal(item, checkout),
+        "edit_refusal": edit_refusal(item),
+        "retire_refusal": retire_refusal(item),
+    }
+
+
 # --- Views -----------------------------------------------------------------
 
 @bp.route("/")
 def index():
-    return render_template("items/index.html", items=list_items())
+    return render_template("items/index.html", items=[list_row(i) for i in list_items()])
 
 
 @bp.route("/new", methods=["GET", "POST"])
@@ -175,8 +301,9 @@ def new():
 @bp.route("/<int:item_id>/edit", methods=["GET", "POST"])
 def edit(item_id):
     item = get_item_or_404(item_id)
-    if item["status"] == STATUS_RETIRED:
-        flash(f"\"{item['name']}\" is retired. Retired items can't be edited.")
+    refusal = edit_refusal(item)
+    if refusal:
+        flash(refusal)
         return redirect(url_for("items.index"))
 
     data = {key: item[key] for key in ("name", "category", "asset_tag", "condition")}
@@ -184,27 +311,44 @@ def edit(item_id):
 
     if request.method == "POST":
         data = clean_item_form(request.form)
-        errors = validate_item(data, item_id=item_id)
+        errors = locked_field_errors(item, data)
+        if errors:
+            # Nothing is saved. Show the real values again in the locked fields.
+            data.update({field: item[field] for field in LOCKED_WHILE_CHECKED_OUT})
+        else:
+            errors = validate_item(data, item_id=item_id)
         if not errors:
             try:
-                update_item(item_id, **data)
+                saved = update_item(item, **data)
             except sqlite3.IntegrityError:
                 errors["asset_tag"] = duplicate_tag_message(data["asset_tag"])
             else:
-                flash(f"Saved \"{data['name']}\".")
+                if saved:
+                    flash(f"Saved \"{data['name']}\".")
+                else:
+                    flash(f"\"{item['name']}\" was just changed by someone else. "
+                          "Your changes were not saved.")
                 return redirect(url_for("items.index"))
 
-    return render_form(data, errors, heading="Edit item", submit_label="Save changes")
+    return render_form(data, errors, heading="Edit item", submit_label="Save changes",
+                       locked=item["status"] == STATUS_CHECKED_OUT,
+                       disable_until_changed=True)
 
 
 @bp.route("/<int:item_id>/retire", methods=["POST"])
 def retire(item_id):
     item = get_item_or_404(item_id)
-    if item["status"] == STATUS_RETIRED:
-        flash(f"\"{item['name']}\" is already retired.")
+    refusal = retire_refusal(item)
+    if refusal:
+        flash(refusal)
     else:
-        set_status(item_id, STATUS_RETIRED)
-        flash(f"Retired \"{item['name']}\".")
+        with get_db():
+            release_if_overdue(item_id)
+            retired = change_status(item_id, STATUS_AVAILABLE, STATUS_RETIRED)
+        if retired:
+            flash(f"Retired \"{item['name']}\".")
+        else:
+            flash(f"\"{item['name']}\" was just changed by someone else and was not retired.")
     return redirect(url_for("items.index"))
 
 
@@ -214,12 +358,18 @@ def reactivate(item_id):
     if item["status"] != STATUS_RETIRED:
         flash(f"\"{item['name']}\" is not retired.")
     else:
-        set_status(item_id, STATUS_AVAILABLE)
-        flash(f"Reactivated \"{item['name']}\". It is available again.")
+        with get_db():
+            change_status(item_id, STATUS_RETIRED, STATUS_AVAILABLE)
+        if item["condition"] == CONDITION_NEEDS_REPAIR:
+            flash(f"Reactivated \"{item['name']}\". It still needs repair: "
+                  "edit its condition before checking it out.")
+        else:
+            flash(f"Reactivated \"{item['name']}\". It is available again.")
     return redirect(url_for("items.index"))
 
 
-def render_form(data, errors, heading, submit_label):
+def render_form(data, errors, heading, submit_label, locked=False,
+                disable_until_changed=False):
     status_code = 400 if errors else 200
     return render_template(
         "items/form.html",
@@ -228,4 +378,6 @@ def render_form(data, errors, heading, submit_label):
         conditions=CONDITIONS,
         heading=heading,
         submit_label=submit_label,
+        locked=locked,
+        disable_until_changed=disable_until_changed,
     ), status_code
