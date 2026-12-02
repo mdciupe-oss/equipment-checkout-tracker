@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+  <h1>Users</h1>
+
+  <div class="table-scroll">
+  <table>
+    <thead>
+      <tr><th>Username</th><th>Department</th><th>Role</th><th>Status</th><th>Password</th><th>Actions</th></tr>
+    </thead>
+    <tbody>
+      {% for u in users %}
+        <tr{% if not u.is_active %} class="retired"{% endif %}>
+          <td>{{ u.username }}</td>
+          <td>{{ u.department_name }}</td>
+          <td>{{ "Admin" if u.role == "admin" else "User" }}</td>
+          <td>{{ "Active" if u.is_active else "Inactive" }}</td>
+          <td>
+            {% if u.temp_expired %}Temporary password expired
+            {% elif u.must_change_password %}Must choose a new one{% endif %}
+          </td>
+          <td>
+            <div class="actions">
+              {% if u.reset_refusal %}
+                <span title="{{ u.reset_refusal }}"><button type="button" disabled>Reset password</button></span>
+              {% else %}
+                <form method="post" action="{{ url_for('admin.reset_password', user_id=u.id) }}"
+                      data-confirm="Reset the password of {{ u.username }} ({{ u.department_name }})? They will be logged out everywhere and must choose a new password.">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit">Reset password</button>
+                </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endblock %}

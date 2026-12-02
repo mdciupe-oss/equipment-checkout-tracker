@@ -40,7 +40,14 @@ CREATE TABLE IF NOT EXISTS user_account (
     department_id  INTEGER NOT NULL REFERENCES department (id),
     role           TEXT NOT NULL DEFAULT 'user',
     is_active      INTEGER NOT NULL DEFAULT 1,
-    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- Set when an admin resets the password: a new one must be chosen first.
+    must_change_password      INTEGER NOT NULL DEFAULT 0,
+    -- When that temporary password stops working (UTC); empty otherwise.
+    temp_password_expires_at  TEXT,
+    -- Goes up when the password changes; sessions that remember an older
+    -- number are logged out. Keep in step with migration 4.
+    session_version           INTEGER NOT NULL DEFAULT 0
 );
 
 -- One row per checkout, kept forever. returned_at is empty while it is open.

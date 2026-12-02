@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Password reset{% endblock %}
+{% block content %}
+  <h1>Password reset</h1>
+
+  <p>The temporary password for <strong>{{ user.username }}</strong> ({{ user.department_name }}) is:</p>
+  <p class="temp-password"><code>{{ password }}</code></p>
+  <p>
+    Give it to them yourself. It is shown <strong>only on this page</strong> and can't be looked up later.
+    It works until <time datetime="{{ expires|replace(' ', 'T') }}Z">{{ expires }} UTC</time>,
+    and they must choose a new password when they log in.
+  </p>
+  <p><a class="button" href="{{ url_for('admin.users') }}">Back to Users</a></p>
+
+  <script src="{{ url_for('static', filename='local_time.js') }}"></script>
+{% endblock %}

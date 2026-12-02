@@ -274,6 +274,7 @@ def test_logged_out_pages_have_token_in_every_form(client, path):
 
 @pytest.mark.parametrize("path", [
     "/", "/items/", "/items/new", "/items/1/edit", "/items/1/checkout", "/checkouts/",
+    "/auth/password",
 ])
 def test_logged_in_pages_have_token_in_every_form(logged_in, app, path):
     # One item in each status, so the Retire, Reactivate and Return forms all render.

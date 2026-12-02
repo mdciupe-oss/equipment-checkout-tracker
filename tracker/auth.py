@@ -8,6 +8,7 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import passwords
 from .db import get_db
 
 # cli_group=None: commands are "flask make-admin", not "flask auth make-admin".
@@ -38,6 +39,7 @@ def get_user_by_username(username):
 def get_user(user_id):
     return get_db().execute(
         "SELECT u.id, u.username, u.department_id, u.role, u.is_active,"
+        " u.must_change_password, u.temp_password_expires_at, u.session_version,"
         " d.name AS department_name"
         " FROM user_account u JOIN department d ON d.id = u.department_id"
         " WHERE u.id = ?",
@@ -87,6 +89,27 @@ def make_admin(username):
     click.echo(f"\"{user['username']}\" is now an admin.")
 
 
+@bp.cli.command("reset-password")
+@click.argument("username")
+def reset_password_command(username):
+    """Give an active account a temporary password, e.g. an admin who forgot theirs."""
+    user = get_user_by_username(username.strip())
+    if user is None:
+        raise click.ClickException(f"There is no account named \"{username}\".")
+    if not user["is_active"]:
+        raise click.ClickException(f"The account \"{user['username']}\" is inactive.")
+
+    from . import audit  # here: audit imports this module
+
+    db = get_db()
+    with db:
+        password, expires = passwords.set_temporary_password(user["id"], now())
+        audit.record_account(audit.RESET_PASSWORD, user["id"], run_as=computer_account(),
+                             temporary_password_expires=f"{expires} UTC")
+    click.echo(f"Temporary password for \"{user['username']}\": {password}")
+    click.echo(f"It works until {expires} UTC. They must choose a new password when they log in.")
+
+
 def computer_account():
     """The account the command was run under, for the audit log."""
     try:
@@ -127,10 +150,27 @@ def load_logged_in_user():
         # Account was deactivated after logging in: end the session.
         session.clear()
         return
+    if session.get("session_version", 0) != user["session_version"]:
+        # The password was changed or reset since this session started.
+        session.clear()
+        flash("You were logged out because the password of this account was changed.")
+        return
 
     g.user = user
     if idle_seconds >= ACTIVITY_RECORDED_EVERY:
         session["last_active"] = now()
+
+
+# While a new password is required, only these can be used.
+ALLOWED_BEFORE_NEW_PASSWORD = {"auth.change_password", "auth.logout", "auth.ping", "static"}
+
+
+@bp.before_app_request
+def require_new_password():
+    """After a reset, the user must choose a password before anything else."""
+    if (g.user is not None and g.user["must_change_password"]
+            and request.endpoint not in ALLOWED_BEFORE_NEW_PASSWORD):
+        return redirect(url_for("auth.change_password"))
 
 
 PROTECTED_BLUEPRINTS = set()
@@ -247,16 +287,64 @@ def login():
             error = LOGIN_FAILED_MESSAGE
         elif not user["is_active"]:
             error = "This account is inactive. Contact an administrator."
+        elif passwords.temporary_password_expired(user, now()):
+            error = "This temporary password has expired. Ask an admin for a new one."
         else:
             session.clear()
             session["user_id"] = user["id"]
             session["last_active"] = now()
+            session["session_version"] = user["session_version"]
+            if user["must_change_password"]:
+                return redirect(url_for("auth.change_password"))
             return redirect(next_url if is_safe_next(next_url) else url_for("items.index"))
 
     # The username is not filled in again: we don't say which part was wrong.
     return render_template(
         "auth/login.html", error=error, next_url=next_url
     ), (401 if error else 200)
+
+
+def validate_password_change(data, password_hash):
+    errors = {}
+    if not check_password_hash(password_hash, data["current_password"]):
+        errors["current_password"] = "Current password is incorrect."
+    if len(data["new_password"]) < MIN_PASSWORD_LENGTH:
+        errors["new_password"] = f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+    elif data["new_password"] != data["confirm_password"]:
+        errors["confirm_password"] = "Passwords do not match."
+    elif data["new_password"] == data["current_password"]:
+        errors["new_password"] = "The new password must be different from the current one."
+    return errors
+
+
+@bp.route("/password", methods=["GET", "POST"])
+def change_password():
+    if g.user is None:
+        return redirect_to_login()
+
+    errors = {}
+    if request.method == "POST":
+        # Passwords are not stripped: spaces may be part of them.
+        data = {key: request.form.get(key, "")
+                for key in ("current_password", "new_password", "confirm_password")}
+        stored = get_user_by_username(g.user["username"])
+        errors = validate_password_change(data, stored["password_hash"])
+        if not errors:
+            from . import audit  # here: audit imports this module
+
+            db = get_db()
+            with db:
+                passwords.set_own_password(g.user["id"], data["new_password"])
+                audit.record_account(audit.CHANGE_PASSWORD, g.user["id"],
+                                     **({"after": "reset"} if g.user["must_change_password"] else {}))
+            flash("Your password was changed. Anywhere else you were logged in, "
+                  "you have been logged out.")
+            return redirect(url_for("items.index"))
+
+    return render_template(
+        "auth/password.html", errors=errors, min_length=MIN_PASSWORD_LENGTH,
+        required=bool(g.user["must_change_password"]),
+    ), (400 if errors else 200)
 
 
 @bp.route("/ping")

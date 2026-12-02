@@ -63,6 +63,7 @@ OLD_ITEMS = [
     (5, "Old Projector", "Projector", "PRJ-001", "Fair", "Retired", "2026-11-03 11:15:00"),
 ]
 OLD_COLUMNS = "id, name, category, asset_tag, condition, status, created_at"
+OLD_USER_COLUMNS = "id, username, password_hash, department_id, role, is_active, created_at"
 
 
 def build_old_database(path, shape):
@@ -197,11 +198,11 @@ def test_users_are_kept(tmp_path, monkeypatch):
     monkeypatch.delenv("TRACKER_SECRET_KEY", raising=False)
     path = tmp_path / "tracker.sqlite"
     build_old_database(path, "after-login")
-    before = query(path, "SELECT * FROM user_account")
+    before = query(path, f"SELECT {OLD_USER_COLUMNS} FROM user_account")
 
     start_app(tmp_path, path)
 
-    assert query(path, "SELECT * FROM user_account") == before
+    assert query(path, f"SELECT {OLD_USER_COLUMNS} FROM user_account") == before
 
 
 # --- Migration 2: checkouts can end automatically --------------------------
@@ -251,6 +252,13 @@ def version_1_db(tmp_path, monkeypatch):
     return path
 
 
+def assert_accounts_kept(before, db_path):
+    """Every account and value from before, in the columns that existed then."""
+    width = len(OLD_USER_COLUMNS.split(", "))
+    assert [row[:width] for row in query(db_path, "SELECT * FROM user_account ORDER BY 1")] \
+        == before["user_account"]
+
+
 def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db):
     before = everything(version_1_db)
 
@@ -259,7 +267,8 @@ def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db
     after = everything(version_1_db)
     assert query(version_1_db, f"SELECT {CHECKOUT_COLUMNS} FROM checkout") == OLD_CHECKOUTS
     assert query(version_1_db, "SELECT ended_automatically FROM checkout") == [(0,), (0,)]
-    for table in set(before) - {"checkout", "user_version"}:
+    assert_accounts_kept(before, version_1_db)
+    for table in set(before) - {"checkout", "user_account", "user_version"}:
         assert after[table] == before[table], table
     assert after["user_version"] == [(LATEST_VERSION,)]
 
@@ -267,14 +276,15 @@ def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db
 def test_version_1_backup_then_second_run_changes_nothing(tmp_path, version_1_db):
     start_app(tmp_path, version_1_db)
     after_first = everything(version_1_db)
-    [backup] = tmp_path.glob("*.before-migration-*.sqlite")
+    backups_after_first = len(list(tmp_path.glob("*.before-migration-*.sqlite")))
+    [backup] = tmp_path.glob("*.before-migration-2-*.sqlite")
     assert query(backup, "SELECT * FROM checkout") == OLD_CHECKOUTS
     assert query(backup, "PRAGMA user_version") == [(1,)]
 
     start_app(tmp_path, version_1_db)
 
     assert everything(version_1_db) == after_first
-    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == backups_after_first
     assert run_migrations(str(version_1_db)) == []
 
 
@@ -343,9 +353,10 @@ def test_version_2_audit_entries_and_everything_else_are_kept(tmp_path, version_
     after = everything(version_2_db)
     assert query(version_2_db, "SELECT * FROM audit_log ORDER BY id") == [
         entry + (None, None) for entry in OLD_ENTRIES]
-    for table in set(before) - {"audit_log", "user_version"}:
+    assert_accounts_kept(before, version_2_db)
+    for table in set(before) - {"audit_log", "user_account", "user_version"}:
         assert after[table] == before[table], table
-    assert after["user_version"] == [(3,)]
+    assert after["user_version"] == [(LATEST_VERSION,)]
 
 
 def test_version_2_audit_log_still_cannot_be_changed(tmp_path, version_2_db):
@@ -370,13 +381,14 @@ def test_version_2_new_entries_continue_after_the_old_counter(tmp_path, version_
 def test_version_2_backup_then_second_run_changes_nothing(tmp_path, version_2_db):
     start_app(tmp_path, version_2_db)
     after_first = everything(version_2_db)
+    backups_after_first = len(list(tmp_path.glob("*.before-migration-*.sqlite")))
     [backup] = tmp_path.glob("*.before-migration-3-*.sqlite")
     assert query(backup, "SELECT * FROM audit_log ORDER BY id") == OLD_ENTRIES
 
     start_app(tmp_path, version_2_db)
 
     assert everything(version_2_db) == after_first
-    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == backups_after_first
     assert run_migrations(str(version_2_db)) == []
 
 
@@ -386,6 +398,70 @@ def test_version_2_ends_up_with_the_same_structure_as_new(tmp_path, version_2_db
     start_app(tmp_path, version_2_db)
 
     assert structure(version_2_db) == structure(new_path)
+
+
+# --- Migration 4: password reset columns -----------------------------------
+
+@pytest.fixture
+def version_3_db(version_2_db, tmp_path):
+    """version_2_db brought to version 3 with a logged-in-able account."""
+    run_migrations(str(version_2_db))  # to the latest...
+    conn = sqlite3.connect(version_2_db)  # ...then back to the version 3 shape
+    for column in ("must_change_password", "temp_password_expires_at", "session_version"):
+        conn.execute(f"ALTER TABLE user_account DROP COLUMN {column}")
+    conn.execute("PRAGMA user_version = 3")
+    conn.execute("UPDATE user_account SET password_hash = ? WHERE username = 'carol'",
+                 (generate_password_hash("carols-password"),))
+    conn.commit()
+    conn.close()
+    for backup in tmp_path.glob("*.before-migration-*.sqlite"):
+        backup.unlink()
+    return version_2_db
+
+
+def test_version_3_accounts_get_the_new_columns_and_keep_everything(tmp_path, version_3_db):
+    before = everything(version_3_db)
+
+    start_app(tmp_path, version_3_db)
+
+    after = everything(version_3_db)
+    assert query(version_3_db, "SELECT must_change_password, temp_password_expires_at,"
+                               " session_version FROM user_account") == [(0, None, 0)]
+    assert_accounts_kept(before, version_3_db)
+    for table in set(before) - {"user_account", "user_version"}:
+        assert after[table] == before[table], table
+    assert after["user_version"] == [(4,)]
+
+
+def test_version_3_backup_then_second_run_changes_nothing(tmp_path, version_3_db):
+    start_app(tmp_path, version_3_db)
+    after_first = everything(version_3_db)
+    [backup] = tmp_path.glob("*.before-migration-4-*.sqlite")
+    assert "session_version" not in [r[1] for r in query(backup, "PRAGMA table_info(user_account)")]
+
+    start_app(tmp_path, version_3_db)
+
+    assert everything(version_3_db) == after_first
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+
+
+def test_version_3_logged_in_user_stays_logged_in(tmp_path, version_3_db):
+    """A browser logged in before the migration has no session number yet."""
+    app = start_app(tmp_path, version_3_db)
+    client = app.test_client()
+    client.post("/auth/login", data={"username": "carol", "password": "carols-password"})
+    with client.session_transaction() as session:
+        del session["session_version"]
+
+    assert client.get("/items/").status_code == 200
+
+
+def test_version_3_ends_up_with_the_same_structure_as_new(tmp_path, version_3_db):
+    new_path = tmp_path / "fresh.sqlite"
+    start_app(tmp_path, new_path)
+    start_app(tmp_path, version_3_db)
+
+    assert structure(version_3_db) == structure(new_path)
 
 
 # --- New databases --------------------------------------------------------

@@ -47,6 +47,8 @@
     .hint { color: #555; font-size: .9em; }
     input[readonly] { background: #eee; color: #666; border: 1px solid #bbb; }
     tr.overdue td { background: #fdecea; }
+    .temp-password code { font-size: 1.6rem; letter-spacing: .08em; padding: .3rem .6rem;
+                          background: #f4f4f4; border: 1px solid #ccc; border-radius: 4px; }
     .badge-overdue { background: #b00020; color: #fff; padding: .1rem .45rem;
                      border-radius: 999px; font-size: .85em; font-weight: 600; }
   </style>
@@ -57,8 +59,12 @@
     {% if g.user %}
       <a href="{{ url_for('items.index') }}">Equipment</a>
       <a href="{{ url_for('checkouts.index') }}">Checked out</a>
-      {% if g.user.role == "admin" %}<a href="{{ url_for('audit.index') }}">Audit log</a>{% endif %}
+      {% if g.user.role == "admin" %}
+        <a href="{{ url_for('audit.index') }}">Audit log</a>
+        <a href="{{ url_for('admin.users') }}">Users</a>
+      {% endif %}
       <span class="nav-user">{{ g.user.username }} ({{ g.user.department_name }}{% if g.user.role == "admin" %}, admin{% endif %})</span>
+      <a href="{{ url_for('auth.change_password') }}">Change password</a>
       <form method="post" action="{{ url_for('auth.logout') }}" class="nav-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit">Log out</button>

@@ -170,11 +170,35 @@ def migration_3_audit_accounts(conn):
         conn.execute(trigger)
 
 
+# --- Migration 4: password reset and logging out everywhere ----------------
+
+USER_ACCOUNT_V4_COLUMNS = [
+    ("must_change_password", "INTEGER NOT NULL DEFAULT 0"),
+    ("temp_password_expires_at", "TEXT"),
+    ("session_version", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
+def migration_4_changes_data(conn):
+    """True if this database's user_account lacks the password columns."""
+    return "session_version" not in _columns(conn, "user_account")
+
+
+def migration_4_password_reset(conn):
+    """Add three columns to user_account. Existing accounts get 0, empty and 0:
+    no change needed, no temporary password, nobody logged out."""
+    existing = _columns(conn, "user_account")
+    for name, definition in USER_ACCOUNT_V4_COLUMNS:
+        if name not in existing:
+            conn.execute(f"ALTER TABLE user_account ADD COLUMN {name} {definition}")
+
+
 # (version, "will it change existing data?" check, the migration itself)
 MIGRATIONS = [
     (1, migration_1_changes_data, migration_1_equipment_department),
     (2, migration_2_changes_data, migration_2_ended_automatically),
     (3, migration_3_changes_data, migration_3_audit_accounts),
+    (4, migration_4_changes_data, migration_4_password_reset),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

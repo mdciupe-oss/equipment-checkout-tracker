@@ -14,7 +14,10 @@ CHECK_OUT = "Check out"
 RETURN = "Return"
 ENDED_AUTOMATICALLY = "Checkout ended automatically"
 MAKE_ADMIN = "Make admin"
-ACTIONS = [ADD, EDIT, RETIRE, REACTIVATE, CHECK_OUT, RETURN, ENDED_AUTOMATICALLY, MAKE_ADMIN]
+CHANGE_PASSWORD = "Change password"
+RESET_PASSWORD = "Reset password"
+ACTIONS = [ADD, EDIT, RETIRE, REACTIVATE, CHECK_OUT, RETURN, ENDED_AUTOMATICALLY,
+           MAKE_ADMIN, CHANGE_PASSWORD, RESET_PASSWORD]
 
 COMMAND_LINE = "command line"  # shown as the user for commands run on the server
 

@@ -3,7 +3,7 @@ import os
 from flask import Flask, g, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from . import audit, auth, checkouts, db, items
+from . import admin, audit, auth, checkouts, db, items
 
 csrf = CSRFProtect()
 
@@ -36,6 +36,8 @@ def create_app(test_config=None, instance_path=None):
         IDLE_LOGOUT_MINUTES=15,
         # The latest due date is this many days after the day of checkout.
         MAX_CHECKOUT_DAYS=30,
+        # A temporary password from a reset stops working after this long.
+        TEMP_PASSWORD_HOURS=24,
     )
     app.config.from_pyfile("config.py", silent=True)
 
@@ -71,6 +73,7 @@ def create_app(test_config=None, instance_path=None):
     app.register_blueprint(items.bp)
     app.register_blueprint(checkouts.bp)
     app.register_blueprint(audit.bp)
+    app.register_blueprint(admin.bp)
 
     @app.errorhandler(403)
     def not_allowed(error):
