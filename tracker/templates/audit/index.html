@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+  <h1>Audit log</h1>
+
+  <form method="get" class="filters">
+    <label>User
+      <select name="user">
+        <option value="">All</option>
+        {% for name in usernames %}
+          <option{% if name == filters.user %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Action
+      <select name="action">
+        <option value="">All</option>
+        {% for name in actions %}
+          <option{% if name == filters.action %} selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Item, asset tag or account
+      <input name="item" value="{{ filters.item }}">
+    </label>
+    <div class="actions">
+      <button type="submit">Filter</button>
+      <a class="button" href="{{ url_for('audit.index') }}">Clear</a>
+    </div>
+  </form>
+
+  {% if entries %}
+    <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>When</th><th>User</th><th>Action</th><th>Item</th><th>Asset tag</th><th>Department</th><th>Details</th></tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+          <tr>
+            <td class="nowrap"><time datetime="{{ e.happened_at|replace(' ', 'T') }}Z">{{ e.happened_at }} UTC</time></td>
+            <td>{{ e.username }}</td>
+            <td>{{ e.action }}</td>
+            {% if e.target_username %}
+              <td>Account: {{ e.target_username }}</td>
+              <td></td>
+            {% else %}
+              <td>{{ e.item_name }}</td>
+              <td>{{ e.asset_tag }}</td>
+            {% endif %}
+            <td>{{ e.department }}</td>
+            <td>{{ e.details }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% elif filtered or page > 1 %}
+    <p>No entries match.</p>
+  {% else %}
+    <p>Nothing has been recorded yet.</p>
+  {% endif %}
+
+  {% if page > 1 or has_older %}
+    <div class="actions pages">
+      {% if page > 1 %}<a class="button" href="{{ url_for('audit.index', page=page - 1, **active) }}">Newer</a>{% endif %}
+      {% if has_older %}<a class="button" href="{{ url_for('audit.index', page=page + 1, **active) }}">Older</a>{% endif %}
+      <span class="hint">Page {{ page }}</span>
+    </div>
+  {% endif %}
+
+  <script src="{{ url_for('static', filename='local_time.js') }}"></script>
+{% endblock %}

@@ -2,7 +2,7 @@ import sqlite3
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from . import dates
+from . import audit, dates
 from .auth import ROLE_ADMIN, require_login_for_blueprint
 from .db import get_db
 
@@ -97,13 +97,14 @@ def asset_tag_exists(asset_tag, exclude_id=None):
 def insert_item(name, category, asset_tag, condition):
     # New items always belong to the logged-in user's department.
     db = get_db()
-    db.execute(
-        "INSERT INTO equipment_item"
-        " (name, category, asset_tag, condition, status, department_id)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
-        (name, category, asset_tag, condition, STATUS_AVAILABLE, g.user["department_id"]),
-    )
-    db.commit()
+    with db:
+        item_id = db.execute(
+            "INSERT INTO equipment_item"
+            " (name, category, asset_tag, condition, status, department_id)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (name, category, asset_tag, condition, STATUS_AVAILABLE, g.user["department_id"]),
+        ).lastrowid
+        audit.record(audit.ADD, item_id, category=category, condition=condition)
 
 
 def update_item(item, name, category, asset_tag, condition):
@@ -116,7 +117,14 @@ def update_item(item, name, category, asset_tag, condition):
     # The scope is applied again here as a second line of defence.
     scope, params = item_scope()
     db = get_db()
+    new = {"name": name, "category": category, "asset_tag": asset_tag, "condition": condition}
     with db:
+        # Lock first, so the old values recorded are the ones being replaced.
+        db.execute("BEGIN IMMEDIATE")
+        old = db.execute(
+            "SELECT name, category, asset_tag, condition FROM equipment_item WHERE id = ?",
+            (item["id"],),
+        ).fetchone()
         cursor = db.execute(
             "UPDATE equipment_item SET name = ?, category = ?, asset_tag = ?, condition = ?"
             " WHERE id = ? AND status = ?"
@@ -125,7 +133,12 @@ def update_item(item, name, category, asset_tag, condition):
             [name, category, asset_tag, condition,
              item["id"], item["stored_status"], item["checkout_id"], *params],
         )
-    return cursor.rowcount == 1
+        saved = cursor.rowcount == 1
+        changes = {field: f"{old[field]} → {value}"
+                   for field, value in new.items() if saved and old[field] != value}
+        if changes:
+            audit.record(audit.EDIT, item["id"], **changes)
+    return saved
 
 
 def release_if_overdue(item_id):
@@ -137,11 +150,14 @@ def release_if_overdue(item_id):
     ended = get_db().execute(
         "UPDATE checkout SET returned_at = CURRENT_TIMESTAMP, ended_automatically = 1"
         " WHERE item_id = ? AND returned_at IS NULL AND due_date < ?"
-        f" AND item_id IN (SELECT id FROM equipment_item WHERE {scope})",
+        f" AND item_id IN (SELECT id FROM equipment_item WHERE {scope})"
+        " RETURNING borrower, due_date,"
+        " (SELECT username FROM user_account WHERE id = checked_out_by) AS checked_out_by",
         [item_id, dates.today().isoformat(), *params],
-    ).rowcount
-    if ended:
+    ).fetchall()
+    for checkout in ended:  # at most one
         change_status(item_id, STATUS_CHECKED_OUT, STATUS_AVAILABLE)
+        audit.record(audit.ENDED_AUTOMATICALLY, item_id, **dict(checkout))
 
 
 def change_status(item_id, from_status, to_status):
@@ -290,6 +306,8 @@ def new():
                 insert_item(**data)
             except sqlite3.IntegrityError:
                 # Backstop in case another request added the same tag meanwhile.
+                if not asset_tag_exists(data["asset_tag"]):
+                    raise  # some other problem: don't report it as a duplicate
                 errors["asset_tag"] = duplicate_tag_message(data["asset_tag"])
             else:
                 flash(f"Added \"{data['name']}\".")
@@ -321,6 +339,8 @@ def edit(item_id):
             try:
                 saved = update_item(item, **data)
             except sqlite3.IntegrityError:
+                if not asset_tag_exists(data["asset_tag"], exclude_id=item_id):
+                    raise
                 errors["asset_tag"] = duplicate_tag_message(data["asset_tag"])
             else:
                 if saved:
@@ -345,6 +365,8 @@ def retire(item_id):
         with get_db():
             release_if_overdue(item_id)
             retired = change_status(item_id, STATUS_AVAILABLE, STATUS_RETIRED)
+            if retired:
+                audit.record(audit.RETIRE, item_id)
         if retired:
             flash(f"Retired \"{item['name']}\" (asset tag {item['asset_tag']}).")
         else:
@@ -359,9 +381,13 @@ def reactivate(item_id):
         flash(f"\"{item['name']}\" is not retired.")
     else:
         with get_db():
-            change_status(item_id, STATUS_RETIRED, STATUS_AVAILABLE)
+            reactivated = change_status(item_id, STATUS_RETIRED, STATUS_AVAILABLE)
+            if reactivated:
+                audit.record(audit.REACTIVATE, item_id)
         message = f"Reactivated \"{item['name']}\" (asset tag {item['asset_tag']}). "
-        if item["condition"] == CONDITION_NEEDS_REPAIR:
+        if not reactivated:
+            flash(f"\"{item['name']}\" was just changed by someone else and was not reactivated.")
+        elif item["condition"] == CONDITION_NEEDS_REPAIR:
             flash(message + "It still needs repair: edit its condition before checking it out.")
         else:
             flash(message + "It is available again.")

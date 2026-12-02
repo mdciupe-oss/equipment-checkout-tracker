@@ -62,3 +62,29 @@ CREATE TABLE IF NOT EXISTS checkout (
 -- An item can have many past checkouts but only one that is still open.
 CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_open_per_item
     ON checkout (item_id) WHERE returned_at IS NULL;
+
+-- Who did what, to which item or account, and when (UTC). Names are stored as
+-- text, as they were at that moment, so entries stay readable after renames.
+-- user_id is empty for the command line; an entry is about either an item
+-- or an account (target_...). department is that item's or account's.
+-- Keep in step with migration 3 in tracker/migrations.py.
+CREATE TABLE IF NOT EXISTS audit_log (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id          INTEGER REFERENCES user_account (id),
+    username         TEXT NOT NULL,
+    action           TEXT NOT NULL,
+    item_id          INTEGER REFERENCES equipment_item (id),
+    item_name        TEXT,
+    asset_tag        TEXT,
+    department       TEXT NOT NULL,
+    details          TEXT NOT NULL DEFAULT '',
+    target_user_id   INTEGER REFERENCES user_account (id),
+    target_username  TEXT
+);
+
+-- Entries can only be added, never changed or deleted.
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be deleted'); END;

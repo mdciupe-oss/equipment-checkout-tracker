@@ -261,7 +261,7 @@ def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db
     assert query(version_1_db, "SELECT ended_automatically FROM checkout") == [(0,), (0,)]
     for table in set(before) - {"checkout", "user_version"}:
         assert after[table] == before[table], table
-    assert after["user_version"] == [(2,)]
+    assert after["user_version"] == [(LATEST_VERSION,)]
 
 
 def test_version_1_backup_then_second_run_changes_nothing(tmp_path, version_1_db):
@@ -284,6 +284,108 @@ def test_version_1_ends_up_with_the_same_structure_as_new(tmp_path, version_1_db
     start_app(tmp_path, version_1_db)
 
     assert structure(version_1_db) == structure(new_path)
+
+
+# --- Migration 3: audit entries about accounts ----------------------------
+
+# The first audit_log, exactly as committed with the audit log.
+OLD_AUDIT_LOG = """
+CREATE TABLE IF NOT EXISTS audit_log (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id      INTEGER NOT NULL REFERENCES user_account (id),
+    username     TEXT NOT NULL,
+    action       TEXT NOT NULL,
+    item_id      INTEGER NOT NULL REFERENCES equipment_item (id),
+    item_name    TEXT NOT NULL,
+    asset_tag    TEXT NOT NULL,
+    department   TEXT NOT NULL,
+    details      TEXT NOT NULL DEFAULT ''
+);
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be deleted'); END;
+"""
+OLD_ENTRIES = [
+    (1, "2026-12-01 10:00:00", 1, "carol", "Add", 1, "Dell Laptop", "LAP-001", "Computer Science",
+     "category: Laptop; condition: Good"),
+    (4, "2026-12-01 10:05:00", 1, "carol", "Edit", 2, "Canon Camera", "CAM-001", "Computer Science",
+     "condition: Good → Needs repair"),
+]
+
+
+@pytest.fixture
+def version_2_db(tmp_path, monkeypatch):
+    """A database exactly at version 2, with two audit entries (ids 1 and 4)."""
+    monkeypatch.delenv("TRACKER_SECRET_KEY", raising=False)
+    path = tmp_path / "tracker.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(VERSION_1)
+    conn.executemany(
+        f"INSERT INTO equipment_item ({OLD_COLUMNS}, department_id) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+        OLD_ITEMS)
+    conn.execute("ALTER TABLE checkout ADD COLUMN ended_automatically INTEGER NOT NULL DEFAULT 0")
+    conn.executescript(OLD_AUDIT_LOG)
+    conn.executemany("INSERT INTO audit_log VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", OLD_ENTRIES)
+    conn.execute("UPDATE sqlite_sequence SET seq = 9 WHERE name = 'audit_log'")
+    conn.execute("PRAGMA user_version = 2")
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_version_2_audit_entries_and_everything_else_are_kept(tmp_path, version_2_db):
+    before = everything(version_2_db)
+
+    start_app(tmp_path, version_2_db)
+
+    after = everything(version_2_db)
+    assert query(version_2_db, "SELECT * FROM audit_log ORDER BY id") == [
+        entry + (None, None) for entry in OLD_ENTRIES]
+    for table in set(before) - {"audit_log", "user_version"}:
+        assert after[table] == before[table], table
+    assert after["user_version"] == [(3,)]
+
+
+def test_version_2_audit_log_still_cannot_be_changed(tmp_path, version_2_db):
+    start_app(tmp_path, version_2_db)
+
+    for sql in ("UPDATE audit_log SET username = 'x'", "DELETE FROM audit_log"):
+        with pytest.raises(sqlite3.IntegrityError, match="audit log entries cannot be"):
+            query(version_2_db, sql)
+
+
+def test_version_2_new_entries_continue_after_the_old_counter(tmp_path, version_2_db):
+    start_app(tmp_path, version_2_db)
+
+    conn = sqlite3.connect(version_2_db)
+    conn.execute("INSERT INTO audit_log (username, action, department) VALUES ('x', 'y', 'z')")
+    conn.commit()
+    conn.close()
+
+    assert query(version_2_db, "SELECT max(id) FROM audit_log") == [(10,)]
+
+
+def test_version_2_backup_then_second_run_changes_nothing(tmp_path, version_2_db):
+    start_app(tmp_path, version_2_db)
+    after_first = everything(version_2_db)
+    [backup] = tmp_path.glob("*.before-migration-3-*.sqlite")
+    assert query(backup, "SELECT * FROM audit_log ORDER BY id") == OLD_ENTRIES
+
+    start_app(tmp_path, version_2_db)
+
+    assert everything(version_2_db) == after_first
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert run_migrations(str(version_2_db)) == []
+
+
+def test_version_2_ends_up_with_the_same_structure_as_new(tmp_path, version_2_db):
+    new_path = tmp_path / "fresh.sqlite"
+    start_app(tmp_path, new_path)
+    start_app(tmp_path, version_2_db)
+
+    assert structure(version_2_db) == structure(new_path)
 
 
 # --- New databases --------------------------------------------------------
@@ -313,6 +415,8 @@ def structure(db_path):
             "columns": query(db_path, f"PRAGMA table_info({t})"),
             "indexes": sorted(indexes),
             "references": query(db_path, f"PRAGMA foreign_key_list({t})"),
+            "triggers": query(db_path, "SELECT name FROM sqlite_master"
+                                       " WHERE type = 'trigger' AND tbl_name = ? ORDER BY name", (t,)),
         }
     return result
 

@@ -1,0 +1,108 @@
+from flask import Blueprint, g, render_template, request
+
+from .auth import require_admin_for_blueprint
+from .db import get_db
+
+bp = Blueprint("audit", __name__, url_prefix="/audit")
+require_admin_for_blueprint(bp)
+
+ADD = "Add"
+EDIT = "Edit"
+RETIRE = "Retire"
+REACTIVATE = "Reactivate"
+CHECK_OUT = "Check out"
+RETURN = "Return"
+ENDED_AUTOMATICALLY = "Checkout ended automatically"
+MAKE_ADMIN = "Make admin"
+ACTIONS = [ADD, EDIT, RETIRE, REACTIVATE, CHECK_OUT, RETURN, ENDED_AUTOMATICALLY, MAKE_ADMIN]
+
+COMMAND_LINE = "command line"  # shown as the user for commands run on the server
+
+PAGE_SIZE = 50
+
+
+# --- Recording -------------------------------------------------------------
+
+def _details(details):
+    return "; ".join(f"{key.replace('_', ' ')}: {value}" for key, value in details.items())
+
+
+def _actor():
+    """(user id, name) of whoever is acting: the logged-in user, or the
+    command line, which has no user."""
+    user = g.get("user")
+    return (user["id"], user["username"]) if user else (None, COMMAND_LINE)
+
+
+def record(action, item_id, **details):
+    """Add an entry about an item. The caller commits.
+
+    Call it in the same transaction as the change itself, so that neither can
+    be saved without the other. Details are shown in the order given.
+    """
+    get_db().execute(
+        "INSERT INTO audit_log (user_id, username, action, item_id,"
+        " item_name, asset_tag, department, details)"
+        " SELECT ?, ?, ?, i.id, i.name, i.asset_tag, d.name, ?"
+        " FROM equipment_item i JOIN department d ON d.id = i.department_id"
+        " WHERE i.id = ?",
+        (*_actor(), action, _details(details), item_id),
+    )
+
+
+def record_account(action, target_user_id, **details):
+    """Add an entry about an account. The caller commits."""
+    get_db().execute(
+        "INSERT INTO audit_log (user_id, username, action,"
+        " target_user_id, target_username, department, details)"
+        " SELECT ?, ?, ?, u.id, u.username, d.name, ?"
+        " FROM user_account u JOIN department d ON d.id = u.department_id"
+        " WHERE u.id = ?",
+        (*_actor(), action, _details(details), target_user_id),
+    )
+
+
+# --- Reading ---------------------------------------------------------------
+
+def search(filters, page):
+    """One page of entries, newest first, and whether there are older ones."""
+    conditions, params = ["1 = 1"], []
+    if filters["user"]:
+        conditions.append("username = ? COLLATE NOCASE")
+        params.append(filters["user"])
+    if filters["action"]:
+        conditions.append("action = ?")
+        params.append(filters["action"])
+    if filters["item"]:
+        # instr, not LIKE: % and _ in the search text are ordinary characters.
+        conditions.append(
+            "(instr(lower(item_name), lower(?)) OR instr(lower(asset_tag), lower(?))"
+            " OR instr(lower(target_username), lower(?)))")
+        params += [filters["item"]] * 3
+    rows = get_db().execute(
+        f"SELECT * FROM audit_log WHERE {' AND '.join(conditions)}"
+        " ORDER BY id DESC LIMIT ? OFFSET ?",
+        [*params, PAGE_SIZE + 1, (page - 1) * PAGE_SIZE],
+    ).fetchall()
+    return rows[:PAGE_SIZE], len(rows) > PAGE_SIZE
+
+
+def usernames_in_log():
+    return [row["username"] for row in get_db().execute(
+        "SELECT DISTINCT username FROM audit_log ORDER BY username COLLATE NOCASE")]
+
+
+# --- Views -----------------------------------------------------------------
+
+@bp.route("/")
+def index():
+    filters = {key: request.args.get(key, "").strip() for key in ("user", "action", "item")}
+    page = min(max(request.args.get("page", 1, type=int), 1), 1_000_000)
+    entries, has_older = search(filters, page)
+    return render_template(
+        "audit/index.html", entries=entries, has_older=has_older, page=page,
+        filters=filters, filtered=any(filters.values()),
+        # Only the filters in use, for the Newer and Older links.
+        active={key: value for key, value in filters.items() if value},
+        usernames=usernames_in_log(), actions=ACTIONS,
+    )

@@ -1,9 +1,10 @@
+import getpass
 import sqlite3
 import time
 
 import click
 from flask import (
-    Blueprint, current_app, flash, g, redirect, render_template, request, session, url_for,
+    Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -77,10 +78,21 @@ def make_admin(username):
         click.echo(f"\"{user['username']}\" is already an admin.")
         return
 
+    from . import audit  # here: audit imports this module
+
     db = get_db()
-    db.execute("UPDATE user_account SET role = ? WHERE id = ?", (ROLE_ADMIN, user["id"]))
-    db.commit()
+    with db:
+        db.execute("UPDATE user_account SET role = ? WHERE id = ?", (ROLE_ADMIN, user["id"]))
+        audit.record_account(audit.MAKE_ADMIN, user["id"], run_as=computer_account())
     click.echo(f"\"{user['username']}\" is now an admin.")
+
+
+def computer_account():
+    """The account the command was run under, for the audit log."""
+    try:
+        return getpass.getuser()
+    except Exception:
+        return "unknown"
 
 
 # --- Login state -----------------------------------------------------------
@@ -132,6 +144,16 @@ def require_login_for_blueprint(blueprint):
     def check_login():
         if g.user is None:
             return redirect_to_login()
+
+
+def require_admin_for_blueprint(blueprint):
+    """Like require_login_for_blueprint, and refuse anyone who isn't an admin."""
+    require_login_for_blueprint(blueprint)
+
+    @blueprint.before_request
+    def check_admin():
+        if g.user["role"] != ROLE_ADMIN:
+            abort(403)
 
 
 def redirect_to_login():

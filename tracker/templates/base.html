@@ -17,6 +17,12 @@
     button { margin-top: 1rem; padding: .45rem 1rem; }
     .error { color: #b00020; margin: .2rem 0 0; }
     .flash { background: #e6f4ea; padding: .5rem .75rem; border-radius: 4px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-bottom: 1rem; }
+    .filters label { margin: 0; }
+    .filters input, .filters select { display: block; box-sizing: border-box; width: 13rem; margin-top: .2rem; }
+    .filters > .actions { margin: 0; }
+    .pages { margin-top: 1rem; }
+    .nowrap { white-space: nowrap; }
     dialog.confirm { box-sizing: border-box; width: 28rem; max-width: calc(100vw - 2rem); padding: 1.25rem;
                      border: 1px solid #888; border-radius: 6px; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
     dialog.confirm p { margin: 0 0 1.2rem; overflow-wrap: anywhere; }
@@ -51,6 +57,7 @@
     {% if g.user %}
       <a href="{{ url_for('items.index') }}">Equipment</a>
       <a href="{{ url_for('checkouts.index') }}">Checked out</a>
+      {% if g.user.role == "admin" %}<a href="{{ url_for('audit.index') }}">Audit log</a>{% endif %}
       <span class="nav-user">{{ g.user.username }} ({{ g.user.department_name }}{% if g.user.role == "admin" %}, admin{% endif %})</span>
       <form method="post" action="{{ url_for('auth.logout') }}" class="nav-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

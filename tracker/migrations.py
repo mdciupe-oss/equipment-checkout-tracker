@@ -109,10 +109,72 @@ def migration_2_ended_automatically(conn):
         )
 
 
+# --- Migration 3: audit entries about accounts, and from the command line ----
+
+# Snapshot of audit_log and its protection as of migration 3 (matches schema.sql).
+AUDIT_LOG_V3 = """
+CREATE TABLE audit_log_new (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    user_id          INTEGER REFERENCES user_account (id),
+    username         TEXT NOT NULL,
+    action           TEXT NOT NULL,
+    item_id          INTEGER REFERENCES equipment_item (id),
+    item_name        TEXT,
+    asset_tag        TEXT,
+    department       TEXT NOT NULL,
+    details          TEXT NOT NULL DEFAULT '',
+    target_user_id   INTEGER REFERENCES user_account (id),
+    target_username  TEXT
+)
+"""
+AUDIT_LOG_TRIGGERS = [
+    "CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log"
+    " BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be changed'); END",
+    "CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log"
+    " BEGIN SELECT RAISE(ABORT, 'audit log entries cannot be deleted'); END",
+]
+OLD_AUDIT_COLUMNS = ("id, happened_at, user_id, username, action, item_id,"
+                     " item_name, asset_tag, department, details")
+
+
+def migration_3_changes_data(conn):
+    """True if this database still has the first audit_log table."""
+    return "target_user_id" not in _columns(conn, "audit_log")
+
+
+def migration_3_audit_accounts(conn):
+    """Let entries have no user (command line) and be about an account.
+
+    SQLite can't drop a NOT NULL rule, so the table is rebuilt like in
+    migration 1. Dropping it removes its triggers, which are put back.
+    """
+    if migration_3_changes_data(conn):
+        rows_before = _count(conn, "audit_log")
+        seq = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'audit_log'").fetchone()
+        conn.execute(AUDIT_LOG_V3)
+        conn.execute(f"INSERT INTO audit_log_new ({OLD_AUDIT_COLUMNS})"
+                     f" SELECT {OLD_AUDIT_COLUMNS} FROM audit_log")
+        rows_after = _count(conn, "audit_log_new")
+        if rows_after != rows_before:
+            raise MigrationError(
+                f"Copied {rows_after} of {rows_before} audit entries; nothing was changed.")
+        conn.execute("DROP TABLE audit_log")
+        conn.execute("ALTER TABLE audit_log_new RENAME TO audit_log")
+        if seq is not None:
+            conn.execute(
+                "UPDATE sqlite_sequence SET seq = MAX(seq, ?) WHERE name = 'audit_log'",
+                (seq[0],),
+            )
+    for trigger in AUDIT_LOG_TRIGGERS:
+        conn.execute(trigger)
+
+
 # (version, "will it change existing data?" check, the migration itself)
 MIGRATIONS = [
     (1, migration_1_changes_data, migration_1_equipment_department),
     (2, migration_2_changes_data, migration_2_ended_automatically),
+    (3, migration_3_changes_data, migration_3_audit_accounts),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

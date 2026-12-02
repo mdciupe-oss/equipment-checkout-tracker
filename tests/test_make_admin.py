@@ -61,6 +61,68 @@ def test_running_it_twice_changes_nothing(app, make_user):
     assert users(app) == before
 
 
+def audit_log(app):
+    with app.app_context():
+        return [dict(r) for r in get_db().execute("SELECT * FROM audit_log ORDER BY id")]
+
+
+def test_make_admin_is_recorded_in_the_audit_log(app, make_user, monkeypatch):
+    monkeypatch.setattr("getpass.getuser", lambda: "server-person")
+    make_user("alice", department="Facilities")
+
+    make_admin(app, "alice")
+
+    [entry] = audit_log(app)
+    assert entry["happened_at"]
+    del entry["happened_at"]
+    assert entry == {
+        "id": 1, "user_id": None, "username": "command line", "action": "Make admin",
+        "item_id": None, "item_name": None, "asset_tag": None, "department": "Facilities",
+        "details": "run as: server-person", "target_user_id": 1, "target_username": "alice",
+    }
+
+
+def test_refused_or_unneeded_make_admin_is_not_recorded(app, make_user):
+    make_user("alice")
+    make_user("gone", is_active=False)
+    make_admin(app, "alice")
+
+    make_admin(app, "alice")   # already an admin
+    make_admin(app, "gone")    # inactive
+    make_admin(app, "nobody")  # unknown
+
+    assert len(audit_log(app)) == 1
+
+
+def test_role_is_not_changed_if_it_cannot_be_recorded(app, make_user):
+    make_user("alice")
+    with app.app_context():
+        db = get_db()
+        db.execute("CREATE TRIGGER fail BEFORE INSERT ON audit_log"
+                   " BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+        db.commit()
+
+    result = make_admin(app, "alice")
+
+    assert result.exit_code != 0
+    assert [u["role"] for u in users(app)] == ["user"]
+
+
+def test_audit_page_shows_the_account(app, make_user):
+    make_user("alice")
+    make_user("dana")
+    make_admin(app, "dana")
+    dana = app.test_client()
+    log_in(dana, "dana")
+
+    page = dana.get("/audit/").text
+    assert "<td>command line</td>" in page
+    assert "<td>Make admin</td>" in page
+    assert "<td>Account: dana</td>" in page
+    assert "Account: dana" in dana.get("/audit/?item=DAN").text
+    assert "Account: dana" not in dana.get("/audit/?item=alice").text
+
+
 def test_username_is_required(app):
     assert make_admin(app).exit_code != 0
 

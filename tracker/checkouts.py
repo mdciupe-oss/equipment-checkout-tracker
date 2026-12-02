@@ -4,7 +4,7 @@ from flask import (
     Blueprint, current_app, flash, g, redirect, render_template, request, url_for,
 )
 
-from . import dates
+from . import audit, dates
 from .auth import list_active_users, require_login_for_blueprint
 from .db import get_db
 from .items import (
@@ -49,6 +49,7 @@ def check_out_item(item_id, borrower, due_date):
             " VALUES (?, ?, ?, ?)",
             (item_id, borrower, due_date.isoformat(), g.user["id"]),
         )
+        audit.record(audit.CHECK_OUT, item_id, borrower=borrower, due_date=due_date.isoformat())
     return True
 
 
@@ -73,12 +74,15 @@ def return_item(item_id, checkout_id):
     with db:
         closed = db.execute(
             "UPDATE checkout SET returned_at = CURRENT_TIMESTAMP"
-            " WHERE id = ? AND item_id = ? AND returned_at IS NULL",
+            " WHERE id = ? AND item_id = ? AND returned_at IS NULL"
+            " RETURNING borrower,"
+            " (SELECT username FROM user_account WHERE id = checked_out_by) AS checked_out_by",
             (checkout_id, item_id),
-        ).rowcount == 1
+        ).fetchall()
         if not closed or not change_status(item_id, STATUS_CHECKED_OUT, STATUS_AVAILABLE):
             db.rollback()
             return False
+        audit.record(audit.RETURN, item_id, **dict(closed[0]))
     return True
 
 
