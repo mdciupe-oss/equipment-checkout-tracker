@@ -19,3 +19,5 @@
 [ ] An item that's already checked out, retired, or needs repair cannot be checked out.
 [ ] A user can change their own password after entering the current one.
 [ ] An admin can reset a user's password; the user must choose a new one at the next login.
+[ ] Category is required and chosen from a list that includes "Other"; Brand is optional and chosen from a list.
+[ ] Only an admin can add, rename, or deactivate categories and brands; an entry in use is never deleted.
