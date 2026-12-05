@@ -33,3 +33,5 @@
 [ ] A temporary password from a reset stops working after 24 hours.
 [ ] A new account gets a temporary password, shown once to the admin; the user must choose their own at first login. The first admin is created with the create-admin command.
 [ ] Creating, deactivating, and reactivating an account and changing its department are recorded in the audit log; an admin can't deactivate their own account.
+[ ] Renaming a category or brand renames it on every item that uses it; a deactivated entry stays on its items but can't be chosen for others. Every list change is recorded in the audit log.
+[ ] An admin can add and rename departments; a department with accounts or equipment can't be deleted.

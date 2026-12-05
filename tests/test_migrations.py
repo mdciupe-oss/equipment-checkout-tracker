@@ -259,6 +259,28 @@ def assert_accounts_kept(before, db_path):
         == before["user_account"]
 
 
+# Migration 5 adds a column at the end of these: every old value must stay.
+GAINS_A_COLUMN = {"equipment_item", "audit_log"}
+
+
+def assert_kept(before, after, table):
+    """Every row and value of the table from before, in the columns it had then.
+    (sqlite_sequence, SQLite's id counters, may also gain new tables' counters.)"""
+    if table == "sqlite_sequence":
+        assert set(before[table]) <= set(after[table]), table
+        return
+    width = len(before[table][0]) if before[table] else 0
+    assert [row[:width] for row in after[table]] == before[table], table
+
+
+def undo_migration_5(conn):
+    conn.execute("ALTER TABLE equipment_item DROP COLUMN brand")
+    conn.execute("ALTER TABLE audit_log DROP COLUMN list_entry")
+    conn.execute("DROP TABLE category")
+    conn.execute("DROP TABLE brand")
+    conn.execute("DELETE FROM sqlite_sequence WHERE name IN ('category', 'brand')")
+
+
 def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db):
     before = everything(version_1_db)
 
@@ -269,7 +291,7 @@ def test_version_1_checkouts_and_everything_else_are_kept(tmp_path, version_1_db
     assert query(version_1_db, "SELECT ended_automatically FROM checkout") == [(0,), (0,)]
     assert_accounts_kept(before, version_1_db)
     for table in set(before) - {"checkout", "user_account", "user_version"}:
-        assert after[table] == before[table], table
+        assert_kept(before, after, table)
     assert after["user_version"] == [(LATEST_VERSION,)]
 
 
@@ -352,10 +374,10 @@ def test_version_2_audit_entries_and_everything_else_are_kept(tmp_path, version_
 
     after = everything(version_2_db)
     assert query(version_2_db, "SELECT * FROM audit_log ORDER BY id") == [
-        entry + (None, None) for entry in OLD_ENTRIES]
+        entry + (None, None, None) for entry in OLD_ENTRIES]
     assert_accounts_kept(before, version_2_db)
     for table in set(before) - {"audit_log", "user_account", "user_version"}:
-        assert after[table] == before[table], table
+        assert_kept(before, after, table)
     assert after["user_version"] == [(LATEST_VERSION,)]
 
 
@@ -407,6 +429,7 @@ def version_3_db(version_2_db, tmp_path):
     """version_2_db brought to version 3 with a logged-in-able account."""
     run_migrations(str(version_2_db))  # to the latest...
     conn = sqlite3.connect(version_2_db)  # ...then back to the version 3 shape
+    undo_migration_5(conn)
     for column in ("must_change_password", "temp_password_expires_at", "session_version"):
         conn.execute(f"ALTER TABLE user_account DROP COLUMN {column}")
     conn.execute("PRAGMA user_version = 3")
@@ -429,8 +452,8 @@ def test_version_3_accounts_get_the_new_columns_and_keep_everything(tmp_path, ve
                                " session_version FROM user_account") == [(0, None, 0)]
     assert_accounts_kept(before, version_3_db)
     for table in set(before) - {"user_account", "user_version"}:
-        assert after[table] == before[table], table
-    assert after["user_version"] == [(4,)]
+        assert_kept(before, after, table)
+    assert after["user_version"] == [(LATEST_VERSION,)]
 
 
 def test_version_3_backup_then_second_run_changes_nothing(tmp_path, version_3_db):
@@ -438,11 +461,12 @@ def test_version_3_backup_then_second_run_changes_nothing(tmp_path, version_3_db
     after_first = everything(version_3_db)
     [backup] = tmp_path.glob("*.before-migration-4-*.sqlite")
     assert "session_version" not in [r[1] for r in query(backup, "PRAGMA table_info(user_account)")]
+    backups_after_first = len(list(tmp_path.glob("*.before-migration-*.sqlite")))
 
     start_app(tmp_path, version_3_db)
 
     assert everything(version_3_db) == after_first
-    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == backups_after_first
 
 
 def test_version_3_logged_in_user_stays_logged_in(tmp_path, version_3_db):
@@ -462,6 +486,106 @@ def test_version_3_ends_up_with_the_same_structure_as_new(tmp_path, version_3_db
     start_app(tmp_path, version_3_db)
 
     assert structure(version_3_db) == structure(new_path)
+
+
+# --- Migration 5: category and brand lists -----------------------------------
+
+# Categories as people typed them: two spellings of laptop, one with spaces.
+V4_ITEMS = [
+    (1, "Dell Laptop", "laptop", "LAP-001", "Good", "Available", "2026-11-01 09:30:00", 1),
+    (2, "HP Laptop", "Laptop ", "LAP-002", "Good", "Available", "2026-11-01 09:31:00", 1),
+    (3, "Canon Camera", "camera", "CAM-001", "Fair", "Retired", "2026-11-02 10:00:00", 2),
+    (6, "Big Printer", "large printer", "PRN-001", "Good", "Available", "2026-11-03 11:00:00", 1),
+]
+V4_ITEM_COLUMNS = OLD_COLUMNS + ", department_id"
+
+
+@pytest.fixture
+def version_4_db(version_3_db, tmp_path):
+    """version_3_db brought to version 4, with items whose categories were typed freely."""
+    run_migrations(str(version_3_db))  # to the latest...
+    conn = sqlite3.connect(version_3_db)  # ...then back to the version 4 shape
+    undo_migration_5(conn)
+    conn.execute("DELETE FROM equipment_item")
+    conn.executemany(f"INSERT INTO equipment_item ({V4_ITEM_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     V4_ITEMS)
+    conn.execute("UPDATE sqlite_sequence SET seq = 9 WHERE name = 'equipment_item'")
+    conn.execute("PRAGMA user_version = 4")
+    conn.commit()
+    conn.close()
+    for backup in tmp_path.glob("*.before-migration-*.sqlite"):
+        backup.unlink()
+    return version_3_db
+
+
+def test_version_4_categories_in_use_become_the_list(tmp_path, version_4_db):
+    start_app(tmp_path, version_4_db)
+
+    assert query(version_4_db, "SELECT name, is_active FROM category ORDER BY id") == [
+        ("Other", 1), ("laptop", 1), ("camera", 1), ("large printer", 1)]
+    assert query(version_4_db, "SELECT * FROM brand") == []
+    assert query(version_4_db, "PRAGMA user_version") == [(LATEST_VERSION,)]
+
+
+def test_version_4_items_keep_everything_and_share_one_spelling(tmp_path, version_4_db):
+    before = everything(version_4_db)
+
+    start_app(tmp_path, version_4_db)
+
+    after = everything(version_4_db)
+    rows = query(version_4_db, f"SELECT {V4_ITEM_COLUMNS}, brand FROM equipment_item ORDER BY id")
+    # Only item 2's category changes: "Laptop " is the same entry as "laptop".
+    expected = [row[:2] + ("laptop" if row[0] == 2 else row[2],) + row[3:] + (None,) for row in V4_ITEMS]
+    assert rows == expected
+    for table in set(before) - {"equipment_item", "user_version"}:
+        assert_kept(before, after, table)
+
+
+def test_version_4_backup_then_second_run_changes_nothing(tmp_path, version_4_db):
+    start_app(tmp_path, version_4_db)
+    after_first = everything(version_4_db)
+    [backup] = tmp_path.glob("*.before-migration-5-*.sqlite")
+    assert query(backup, f"SELECT {V4_ITEM_COLUMNS} FROM equipment_item ORDER BY id") == V4_ITEMS
+
+    start_app(tmp_path, version_4_db)
+
+    assert everything(version_4_db) == after_first
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert run_migrations(str(version_4_db)) == []
+
+
+def test_version_4_new_items_continue_after_the_old_counter(tmp_path, version_4_db):
+    start_app(tmp_path, version_4_db)
+
+    conn = sqlite3.connect(version_4_db)
+    conn.execute("INSERT INTO equipment_item (name, category, asset_tag, department_id)"
+                 " VALUES ('New', 'laptop', 'NEW-1', 1)")
+    conn.commit()
+    conn.close()
+
+    assert query(version_4_db, "SELECT id FROM equipment_item WHERE asset_tag = 'NEW-1'") == [(10,)]
+
+
+def test_version_4_migrated_items_can_be_edited_unchanged(tmp_path, version_4_db):
+    """An item keeps its category, and saving it unchanged works."""
+    app = start_app(tmp_path, version_4_db)
+    client = app.test_client()
+    client.post("/auth/login", data={"username": "carol", "password": "carols-password"})
+
+    page = client.get("/items/1/edit").text
+    assert '<option value="laptop" selected>laptop</option>' in page
+    response = client.post("/items/1/edit", data={
+        "name": "Dell Laptop", "category": "laptop", "brand": "",
+        "asset_tag": "LAP-001", "condition": "Good"})
+    assert response.status_code == 302
+
+
+def test_version_4_ends_up_with_the_same_structure_as_new(tmp_path, version_4_db):
+    new_path = tmp_path / "fresh.sqlite"
+    start_app(tmp_path, new_path)
+    start_app(tmp_path, version_4_db)
+
+    assert structure(version_4_db) == structure(new_path)
 
 
 # --- New databases --------------------------------------------------------

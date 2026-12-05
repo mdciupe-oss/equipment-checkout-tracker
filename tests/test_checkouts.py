@@ -597,7 +597,11 @@ def test_edit_form_greys_out_locked_fields_only_while_checked_out(app, alice):
 
     check_out(alice, item(app)["id"])
     page = alice.get(url).text
-    assert page.count(" readonly>") == 3
+    assert page.count(" readonly>") == 4
+    for field in ("name", "category", "brand", "asset_tag"):
+        [line] = [line for line in page.splitlines() if f'id="{field}"' in line]
+        assert line.endswith(" readonly>"), field
+    assert '<select id="condition"' in page  # the only one that can still change
     assert LOCKED_NOTE in page
 
 

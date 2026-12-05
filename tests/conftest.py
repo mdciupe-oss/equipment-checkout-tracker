@@ -8,6 +8,8 @@ from tracker.db import get_db
 
 TEST_USERNAME = "alice"
 TEST_PASSWORD = "correct-horse-battery"
+TEST_CATEGORIES = ["Misc", "Computer", "Laptop", "Laptops", "Camera", "Changed", "Hacked", "New",
+                   "Y", "B", "C", "<i>C</i>", "Other category"]
 
 
 @pytest.fixture
@@ -25,6 +27,12 @@ def app(tmp_path, monkeypatch):
         },
         instance_path=str(tmp_path / "instance"),
     )
+    # Categories are chosen from a list; these are the ones tests use.
+    with app.app_context():
+        db = get_db()
+        db.executemany("INSERT OR IGNORE INTO category (name) VALUES (?)",
+                       [(name,) for name in TEST_CATEGORIES])
+        db.commit()
     yield app
 
 

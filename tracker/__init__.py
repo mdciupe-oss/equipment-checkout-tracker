@@ -3,7 +3,7 @@ import os
 from flask import Flask, g, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from . import admin, audit, auth, checkouts, db, items
+from . import admin, audit, auth, checkouts, db, items, lists
 
 csrf = CSRFProtect()
 
@@ -74,6 +74,7 @@ def create_app(test_config=None, instance_path=None):
     app.register_blueprint(checkouts.bp)
     app.register_blueprint(audit.bp)
     app.register_blueprint(admin.bp)
+    app.register_blueprint(lists.bp)
 
     @app.errorhandler(403)
     def not_allowed(error):

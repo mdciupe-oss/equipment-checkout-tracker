@@ -20,7 +20,9 @@ SELECT name FROM (
 )
 WHERE NOT EXISTS (SELECT 1 FROM department);
 
--- Keep in step with migration 1 in tracker/migrations.py.
+-- Keep in step with migrations 1 and 5 in tracker/migrations.py.
+-- category and brand hold a name from the category and brand lists below
+-- (brand is optional). Renaming a list entry updates the items that use it.
 CREATE TABLE IF NOT EXISTS equipment_item (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     name           TEXT NOT NULL,
@@ -30,8 +32,26 @@ CREATE TABLE IF NOT EXISTS equipment_item (
     condition      TEXT NOT NULL DEFAULT 'Good',
     status         TEXT NOT NULL DEFAULT 'Available',
     created_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    department_id  INTEGER NOT NULL REFERENCES department (id)
+    department_id  INTEGER NOT NULL REFERENCES department (id),
+    brand          TEXT
 );
+
+-- The choices for an item's category and brand, kept by admins. An entry
+-- that items use is never deleted, only deactivated: it then stays on those
+-- items but can't be chosen for others. Keep in step with migration 5.
+CREATE TABLE IF NOT EXISTS category (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_active  INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS brand (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_active  INTEGER NOT NULL DEFAULT 1
+);
+-- "Other" always exists: it can't be renamed, deactivated or deleted.
+INSERT INTO category (name) SELECT 'Other'
+WHERE NOT EXISTS (SELECT 1 FROM category WHERE name = 'Other');
 
 CREATE TABLE IF NOT EXISTS user_account (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,9 +92,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_open_per_item
 
 -- Who did what, to which item or account, and when (UTC). Names are stored as
 -- text, as they were at that moment, so entries stay readable after renames.
--- user_id is empty for the command line; an entry is about either an item
--- or an account (target_...). department is that item's or account's.
--- Keep in step with migration 3 in tracker/migrations.py.
+-- user_id is empty for the command line; an entry is about an item, an
+-- account (target_...) or a list entry (list_entry, e.g. "Category: Laptop").
+-- department is that item's or account's. Keep in step with migrations 3 and 5.
 CREATE TABLE IF NOT EXISTS audit_log (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     happened_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -87,7 +107,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     department       TEXT NOT NULL,
     details          TEXT NOT NULL DEFAULT '',
     target_user_id   INTEGER REFERENCES user_account (id),
-    target_username  TEXT
+    target_username  TEXT,
+    list_entry       TEXT
 );
 
 -- Entries can only be added, never changed or deleted.

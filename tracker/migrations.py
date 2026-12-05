@@ -193,12 +193,61 @@ def migration_4_password_reset(conn):
             conn.execute(f"ALTER TABLE user_account ADD COLUMN {name} {definition}")
 
 
+# --- Migration 5: category and brand lists ----------------------------------
+
+# Snapshot of the two list tables as of migration 5 (matches schema.sql).
+LIST_TABLES_V5 = [
+    f"""CREATE TABLE IF NOT EXISTS {table} (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_active  INTEGER NOT NULL DEFAULT 1
+)""" for table in ("category", "brand")
+]
+
+
+def migration_5_changes_data(conn):
+    """True if this database's equipment_item has no brand column yet."""
+    return "brand" not in _columns(conn, "equipment_item")
+
+
+def migration_5_lists(conn):
+    """Category and brand become choices from admin-kept lists.
+
+    Every category already in use becomes a list entry, spelled as on its
+    oldest item; spellings that differ only in capitals or surrounding spaces
+    share one entry, and those items take its spelling. Nothing else on the
+    items changes. Items get an empty brand, and the audit log a column for
+    entries about the lists.
+    """
+    for table in LIST_TABLES_V5:
+        conn.execute(table)
+    # One row per spelling group, taken from its oldest item (SQLite gives the
+    # other columns of the row where MIN(id) was found).
+    # Only names that are missing (an ignored insert still uses up an id).
+    conn.execute("INSERT INTO category (name)"
+                 " SELECT s.name FROM (SELECT trim(category) AS name, MIN(id) AS first"
+                 "  FROM equipment_item WHERE trim(category) <> ''"
+                 "  GROUP BY lower(trim(category))) s"
+                 " WHERE NOT EXISTS (SELECT 1 FROM category c WHERE c.name = s.name) ORDER BY s.first")
+    conn.execute("INSERT INTO category (name) SELECT 'Other'"
+                 " WHERE NOT EXISTS (SELECT 1 FROM category WHERE name = 'Other')")
+    conn.execute("UPDATE equipment_item SET category ="
+                 " (SELECT name FROM category WHERE name = trim(equipment_item.category))"
+                 " WHERE trim(category) <> '' AND category IS NOT"
+                 " (SELECT name FROM category WHERE name = trim(equipment_item.category))")
+    if "brand" not in _columns(conn, "equipment_item"):
+        conn.execute("ALTER TABLE equipment_item ADD COLUMN brand TEXT")
+    if "list_entry" not in _columns(conn, "audit_log"):
+        conn.execute("ALTER TABLE audit_log ADD COLUMN list_entry TEXT")
+
+
 # (version, "will it change existing data?" check, the migration itself)
 MIGRATIONS = [
     (1, migration_1_changes_data, migration_1_equipment_department),
     (2, migration_2_changes_data, migration_2_ended_automatically),
     (3, migration_3_changes_data, migration_3_audit_accounts),
     (4, migration_4_changes_data, migration_4_password_reset),
+    (5, migration_5_changes_data, migration_5_lists),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

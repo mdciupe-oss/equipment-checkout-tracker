@@ -99,7 +99,7 @@ def test_add_records_user_action_item_and_time(app, alice):
         "id": 1, "user_id": 1, "username": "alice", "action": "Add",
         "item_id": 1, "item_name": "Laptop", "asset_tag": "LIB-001",
         "department": "Library", "details": "category: Computer; condition: Good",
-        "target_user_id": None, "target_username": None,
+        "target_user_id": None, "target_username": None, "list_entry": None,
     }
 
 

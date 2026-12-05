@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Lists{% endblock %}
+
+{% macro disabled(label, reason) %}
+  <span title="{{ reason }}"><button type="button" disabled>{{ label }}</button></span>
+{% endmacro %}
+
+{% macro post_button(label, url, question) %}
+  <form method="post" action="{{ url }}" data-confirm="{{ question }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">{{ label }}</button>
+  </form>
+{% endmacro %}
+
+{% block content %}
+  <h1>Lists</h1>
+  <p class="hint">The choices for an item's category and brand, shared by every department,
+    and the departments themselves. An entry that is in use can't be deleted.</p>
+
+  {% for s in sections %}
+    <h2 id="{{ s.kind }}">{{ s.plural }}</h2>
+
+    <form method="post" action="{{ url_for('lists.add', kind=s.kind) }}" class="filters" novalidate
+          data-unsaved-guard{% if s.error %} data-start-dirty{% endif %}>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>New {{ s.label|lower }}
+        <input name="name" value="{{ s.typed }}" maxlength="{{ max_length }}" required
+               {%- if s.error %} autofocus{% endif %}>
+      </label>
+      <div class="actions"><button type="submit" data-disable-until-complete>Add</button></div>
+    </form>
+    {% if s.error %}<p class="error" role="alert">{{ s.error }}</p>{% endif %}
+
+    {% if s.entries %}
+      <div class="table-scroll">
+      <table>
+        <thead><tr><th>Name</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for e in s.entries %}
+            {% set what = s.label ~ ' "' ~ e.name ~ '"' %}
+            <tr{% if not e.is_active %} class="retired"{% endif %}>
+              <td>{{ e.name }}</td>
+              <td>{{ e.item_count }}</td>
+              <td>{{ "Active" if e.is_active else "Inactive" }}</td>
+              <td>
+                <div class="actions">
+                  {% if e.rename_refusal %}
+                    {{ disabled("Rename", e.rename_refusal) }}
+                  {% else %}
+                    <a class="button" href="{{ url_for('lists.rename', kind=s.kind, entry_id=e.id) }}">Rename</a>
+                  {% endif %}
+
+                  {% if not e.is_active %}
+                    {{ post_button("Reactivate", url_for("lists.reactivate", kind=s.kind, entry_id=e.id),
+                                   "Reactivate " ~ what ~ "? It can be chosen for items again.") }}
+                  {% elif e.deactivate_refusal %}
+                    {{ disabled("Deactivate", e.deactivate_refusal) }}
+                  {% else %}
+                    {{ post_button("Deactivate", url_for("lists.deactivate", kind=s.kind, entry_id=e.id),
+                                   "Deactivate " ~ what ~ "? It can no longer be chosen."
+                                   ~ (" The " ~ e.item_count ~ " item" ~ ("s" if e.item_count != 1 else "") ~ " that have it keep it." if e.item_count else "")) }}
+                  {% endif %}
+
+                  {% if e.delete_refusal %}
+                    {{ disabled("Delete", e.delete_refusal) }}
+                  {% else %}
+                    {{ post_button("Delete", url_for("lists.delete", kind=s.kind, entry_id=e.id),
+                                   "Delete " ~ what ~ "? No item uses it.") }}
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <p>No {{ s.plural|lower }} yet.</p>
+    {% endif %}
+  {% endfor %}
+
+  <h2 id="departments">Departments</h2>
+  <p class="hint">Renaming a department shows the new name on its accounts and equipment.
+    A department with accounts or equipment can't be deleted.</p>
+
+  <form method="post" action="{{ url_for('lists.add_department') }}" class="filters" novalidate
+        data-unsaved-guard{% if department_error %} data-start-dirty{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>New department
+      <input name="name" value="{{ department_typed }}" maxlength="{{ max_length }}" required
+             {%- if department_error %} autofocus{% endif %}>
+    </label>
+    <div class="actions"><button type="submit" data-disable-until-complete>Add</button></div>
+  </form>
+  {% if department_error %}<p class="error" role="alert">{{ department_error }}</p>{% endif %}
+
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>Name</th><th>Accounts</th><th>Items</th><th>Actions</th></tr></thead>
+    <tbody>
+      {% for d in departments %}
+        <tr>
+          <td>{{ d.name }}</td>
+          <td>{{ d.account_count }}</td>
+          <td>{{ d.item_count }}</td>
+          <td>
+            <div class="actions">
+              <a class="button" href="{{ url_for('lists.rename_department', department_id=d.id) }}">Rename</a>
+              {% if d.delete_refusal %}
+                {{ disabled("Delete", d.delete_refusal) }}
+              {% else %}
+                {{ post_button("Delete", url_for("lists.delete_department", department_id=d.id),
+                               'Delete the department "' ~ d.name ~ '"? It has no accounts or items.') }}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+{% endblock %}

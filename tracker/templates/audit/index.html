@@ -20,7 +20,7 @@
         {% endfor %}
       </select>
     </label>
-    <label>Item, asset tag or account
+    <label>Item, asset tag, account or list entry
       <input name="item" value="{{ filters.item }}">
     </label>
     <div class="actions">
@@ -42,6 +42,9 @@
             <td>{{ e.action }}</td>
             {% if e.target_username %}
               <td>Account: {{ e.target_username }}</td>
+              <td></td>
+            {% elif e.list_entry %}
+              <td>{{ e.list_entry }}</td>
               <td></td>
             {% else %}
               <td>{{ e.item_name }}</td>

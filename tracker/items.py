@@ -2,7 +2,7 @@ import sqlite3
 
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
-from . import audit, dates
+from . import audit, dates, lists
 from .auth import ROLE_ADMIN, list_departments, require_login_for_blueprint
 from .db import get_db
 
@@ -57,7 +57,7 @@ def can_return(checkout):
 
 # --- Data access -----------------------------------------------------------
 
-ITEM_COLUMNS = "id, name, category, asset_tag, condition, status, department_id"
+ITEM_COLUMNS = "id, name, category, brand, asset_tag, condition, status, department_id"
 
 
 def _select_items(ending, ending_params=()):
@@ -114,20 +114,41 @@ def asset_tag_exists(asset_tag, exclude_id=None):
     return row is not None
 
 
-def insert_item(name, category, asset_tag, condition):
+class ChoiceGone(Exception):
+    """The chosen category or brand was deactivated or deleted a moment ago."""
+
+
+def _check_choices_still_allowed(category, brand, item=None):
+    """Inside the save's transaction: the list may have changed since the form
+    was checked. Raises ChoiceGone (and nothing is saved) if so."""
+    if lists.resolve("categories", category, item and item["category"]) != category:
+        raise ChoiceGone("category")
+    if brand and lists.resolve("brands", brand, item and item["brand"]) != brand:
+        raise ChoiceGone("brand")
+
+
+def insert_item(name, category, brand, asset_tag, condition):
     # New items always belong to the logged-in user's department.
     db = get_db()
     with db:
+        db.execute("BEGIN IMMEDIATE")
+        _check_choices_still_allowed(category, brand)
         item_id = db.execute(
             "INSERT INTO equipment_item"
-            " (name, category, asset_tag, condition, status, department_id)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (name, category, asset_tag, condition, STATUS_AVAILABLE, g.user["department_id"]),
+            " (name, category, brand, asset_tag, condition, status, department_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (name, category, brand or None, asset_tag, condition, STATUS_AVAILABLE,
+             g.user["department_id"]),
         ).lastrowid
-        audit.record(audit.ADD, item_id, category=category, condition=condition)
+        audit.record(audit.ADD, item_id, category=category,
+                     **({"brand": brand} if brand else {}), condition=condition)
 
 
-def update_item(item, name, category, asset_tag, condition):
+def _shown(value):
+    return value if value else "(none)"
+
+
+def update_item(item, name, category, brand, asset_tag, condition):
     """Returns False, changing nothing, if the item's status or checkout is no
     longer the same as in item.
 
@@ -137,24 +158,26 @@ def update_item(item, name, category, asset_tag, condition):
     # The scope is applied again here as a second line of defence.
     scope, params = item_scope()
     db = get_db()
-    new = {"name": name, "category": category, "asset_tag": asset_tag, "condition": condition}
+    new = {"name": name, "category": category, "brand": brand or None,
+           "asset_tag": asset_tag, "condition": condition}
     with db:
         # Lock first, so the old values recorded are the ones being replaced.
         db.execute("BEGIN IMMEDIATE")
+        _check_choices_still_allowed(category, brand, item)
         old = db.execute(
-            "SELECT name, category, asset_tag, condition FROM equipment_item WHERE id = ?",
+            "SELECT name, category, brand, asset_tag, condition FROM equipment_item WHERE id = ?",
             (item["id"],),
         ).fetchone()
         cursor = db.execute(
-            "UPDATE equipment_item SET name = ?, category = ?, asset_tag = ?, condition = ?"
-            " WHERE id = ? AND status = ?"
+            "UPDATE equipment_item SET name = ?, category = ?, brand = ?, asset_tag = ?,"
+            " condition = ? WHERE id = ? AND status = ?"
             " AND (SELECT c.id FROM checkout c WHERE c.item_id = equipment_item.id"
             f" AND c.returned_at IS NULL) IS ? AND {scope}",
-            [name, category, asset_tag, condition,
+            [name, category, brand or None, asset_tag, condition,
              item["id"], item["stored_status"], item["checkout_id"], *params],
         )
         saved = cursor.rowcount == 1
-        changes = {field: f"{old[field]} → {value}"
+        changes = {field: f"{_shown(old[field])} → {_shown(value)}"
                    for field, value in new.items() if saved and old[field] != value}
         if changes:
             audit.record(audit.EDIT, item["id"], **changes)
@@ -213,6 +236,7 @@ def clean_item_form(form):
     return {
         "name": form.get("name", "").strip(),
         "category": form.get("category", "").strip(),
+        "brand": form.get("brand", "").strip(),
         "asset_tag": form.get("asset_tag", "").strip(),
         "condition": form.get("condition", "").strip(),
     }
@@ -222,19 +246,33 @@ def duplicate_tag_message(asset_tag):
     return f"Asset tag \"{asset_tag}\" is already in use."
 
 
-def validate_item(data, item_id=None):
+def validate_item(data, item=None):
     """Return a dict of {field: error message}. Empty dict means valid.
 
-    Pass item_id when editing so the item's own asset tag isn't a duplicate.
+    Pass the item when editing: its own asset tag isn't a duplicate, and it may
+    keep a category or brand that has been deactivated since. The category and
+    brand in data are set to their spelling in the list.
     """
     errors = {}
     if not data["name"]:
         errors["name"] = "Name is required."
     if not data["category"]:
         errors["category"] = "Category is required."
+    else:
+        found = lists.resolve("categories", data["category"], item and item["category"])
+        if found is None:
+            errors["category"] = "Choose a category from the list."
+        else:
+            data["category"] = found
+    if data["brand"]:  # optional
+        found = lists.resolve("brands", data["brand"], item and item["brand"])
+        if found is None:
+            errors["brand"] = "Choose a brand from the list."
+        else:
+            data["brand"] = found
     if not data["asset_tag"]:
         errors["asset_tag"] = "Asset tag is required."
-    elif asset_tag_exists(data["asset_tag"], exclude_id=item_id):
+    elif asset_tag_exists(data["asset_tag"], exclude_id=item and item["id"]):
         errors["asset_tag"] = duplicate_tag_message(data["asset_tag"])
     if data["condition"] not in CONDITIONS:
         errors["condition"] = "Choose a condition from the list."
@@ -242,7 +280,7 @@ def validate_item(data, item_id=None):
 
 
 # These identify what was lent, so they can't change until the item is back.
-LOCKED_WHILE_CHECKED_OUT = ("name", "category", "asset_tag")
+LOCKED_WHILE_CHECKED_OUT = ("name", "category", "brand", "asset_tag")
 
 
 def locked_field_errors(item, data):
@@ -252,7 +290,7 @@ def locked_field_errors(item, data):
     return {
         field: "This can't be changed while the item is checked out."
         for field in LOCKED_WHILE_CHECKED_OUT
-        if data[field] != item[field]
+        if data[field] != (item[field] or "")
     }
 
 
@@ -320,7 +358,7 @@ def index():
 
 @bp.route("/new", methods=["GET", "POST"])
 def new():
-    data = {"name": "", "category": "", "asset_tag": "", "condition": CONDITIONS[0]}
+    data = {"name": "", "category": "", "brand": "", "asset_tag": "", "condition": CONDITIONS[0]}
     errors = {}
 
     if request.method == "POST":
@@ -329,6 +367,8 @@ def new():
         if not errors:
             try:
                 insert_item(**data)
+            except ChoiceGone as gone:
+                errors[gone.args[0]] = f"Choose a {gone.args[0]} from the list."
             except sqlite3.IntegrityError:
                 # Backstop in case another request added the same tag meanwhile.
                 if not asset_tag_exists(data["asset_tag"]):
@@ -349,7 +389,7 @@ def edit(item_id):
         flash(refusal)
         return redirect(url_for("items.index"))
 
-    data = {key: item[key] for key in ("name", "category", "asset_tag", "condition")}
+    data = {key: item[key] or "" for key in ("name", "category", "brand", "asset_tag", "condition")}
     errors = {}
 
     if request.method == "POST":
@@ -357,12 +397,14 @@ def edit(item_id):
         errors = locked_field_errors(item, data)
         if errors:
             # Nothing is saved. Show the real values again in the locked fields.
-            data.update({field: item[field] for field in LOCKED_WHILE_CHECKED_OUT})
+            data.update({field: item[field] or "" for field in LOCKED_WHILE_CHECKED_OUT})
         else:
-            errors = validate_item(data, item_id=item_id)
+            errors = validate_item(data, item=item)
         if not errors:
             try:
                 saved = update_item(item, **data)
+            except ChoiceGone as gone:
+                errors[gone.args[0]] = f"Choose a {gone.args[0]} from the list."
             except sqlite3.IntegrityError:
                 if not asset_tag_exists(data["asset_tag"], exclude_id=item_id):
                     raise
@@ -378,7 +420,7 @@ def edit(item_id):
     return render_form(data, errors, heading="Edit item", submit_label="Save changes",
                        locked=item["status"] == STATUS_CHECKED_OUT,
                        retired=item["status"] == STATUS_RETIRED,
-                       disable_until_changed=True)
+                       disable_until_changed=True, item=item)
 
 
 @bp.route("/<int:item_id>/retire", methods=["POST"])
@@ -421,13 +463,16 @@ def reactivate(item_id):
 
 
 def render_form(data, errors, heading, submit_label, locked=False, retired=False,
-                disable_until_changed=False):
+                disable_until_changed=False, item=None):
     status_code = 400 if errors else 200
     return render_template(
         "items/form.html",
         data=data,
         errors=errors,
         conditions=CONDITIONS,
+        # The item's own category and brand stay choosable if deactivated since.
+        categories=lists.choices("categories", item and item["category"]),
+        brands=lists.choices("brands", item and item["brand"]),
         heading=heading,
         submit_label=submit_label,
         locked=locked,

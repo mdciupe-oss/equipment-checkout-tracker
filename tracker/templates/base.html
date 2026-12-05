@@ -63,6 +63,7 @@
       {% if g.user.role == "admin" %}
         <a href="{{ url_for('audit.index') }}">Audit log</a>
         <a href="{{ url_for('admin.users') }}">Users</a>
+        <a href="{{ url_for('lists.index') }}">Lists</a>
       {% endif %}
       <span class="nav-user">{{ g.user.username }} ({{ g.user.department_name }}{% if g.user.role == "admin" %}, admin{% endif %})</span>
       <a href="{{ url_for('auth.change_password') }}">Change password</a>

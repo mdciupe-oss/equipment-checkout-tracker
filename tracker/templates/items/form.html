@@ -16,6 +16,11 @@
   {% if locked %}
     <p class="hint">This item is checked out. Only the condition can be changed until it's returned.</p>
   {% endif %}
+  {% if g.user.role == "admin" %}
+    <p class="hint">Categories and brands are kept on the <a href="{{ url_for('lists.index') }}">Lists</a> page.</p>
+  {% else %}
+    <p class="hint">Missing a category or brand? Ask an administrator to add it.</p>
+  {% endif %}
 
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -23,9 +28,32 @@
     <input id="name" name="name" value="{{ data.name }}" required{% if locked %} readonly{% endif %}>
     {% if errors.name %}<p class="error">{{ errors.name }}</p>{% endif %}
 
+    {# A dropdown can't be read-only, so a locked one is shown as a read-only text field. #}
     <label for="category">Category</label>
-    <input id="category" name="category" value="{{ data.category }}" required{% if locked %} readonly{% endif %}>
+    {% if locked %}
+      <input id="category" name="category" value="{{ data.category }}" required readonly>
+    {% else %}
+      <select id="category" name="category" required>
+        <option value="">Choose a category</option>
+        {% for value, text in categories %}
+          <option value="{{ value }}"{% if value == data.category %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
     {% if errors.category %}<p class="error">{{ errors.category }}</p>{% endif %}
+
+    <label for="brand">Brand <small>(optional)</small></label>
+    {% if locked %}
+      <input id="brand" name="brand" value="{{ data.brand }}" readonly>
+    {% else %}
+      <select id="brand" name="brand">
+        <option value="">No brand</option>
+        {% for value, text in brands %}
+          <option value="{{ value }}"{% if value == data.brand %} selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
+    {% if errors.brand %}<p class="error">{{ errors.brand }}</p>{% endif %}
 
     <label for="asset_tag">Asset tag</label>
     <input id="asset_tag" name="asset_tag" value="{{ data.asset_tag }}" required{% if locked %} readonly{% endif %}>

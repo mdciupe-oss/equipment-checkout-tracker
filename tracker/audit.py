@@ -20,11 +20,19 @@ CREATE_ACCOUNT = "Create account"
 DEACTIVATE_ACCOUNT = "Deactivate account"
 REACTIVATE_ACCOUNT = "Reactivate account"
 CHANGE_DEPARTMENT = "Change department"
+ADD_LIST_ENTRY = "Add list entry"
+RENAME_LIST_ENTRY = "Rename list entry"
+DEACTIVATE_LIST_ENTRY = "Deactivate list entry"
+REACTIVATE_LIST_ENTRY = "Reactivate list entry"
+DELETE_LIST_ENTRY = "Delete list entry"
 ACTIONS = [ADD, EDIT, RETIRE, REACTIVATE, CHECK_OUT, RETURN, ENDED_AUTOMATICALLY,
            CREATE_ACCOUNT, MAKE_ADMIN, CHANGE_PASSWORD, RESET_PASSWORD,
-           DEACTIVATE_ACCOUNT, REACTIVATE_ACCOUNT, CHANGE_DEPARTMENT]
+           DEACTIVATE_ACCOUNT, REACTIVATE_ACCOUNT, CHANGE_DEPARTMENT,
+           ADD_LIST_ENTRY, RENAME_LIST_ENTRY, DEACTIVATE_LIST_ENTRY,
+           REACTIVATE_LIST_ENTRY, DELETE_LIST_ENTRY]
 
 COMMAND_LINE = "command line"  # shown as the user for commands run on the server
+ALL_DEPARTMENTS = "All departments"  # the lists are shared by every department
 
 PAGE_SIZE = 50
 
@@ -84,6 +92,16 @@ def record_account(action, target_user_id, **details):
     )
 
 
+def record_list(action, entry, **details):
+    """Add an entry about a category or brand, e.g. entry="Category: Laptop".
+    The caller commits."""
+    get_db().execute(
+        "INSERT INTO audit_log (user_id, username, action, list_entry, department, details)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (*_actor(), action, entry, ALL_DEPARTMENTS, _details(details)),
+    )
+
+
 # --- Reading ---------------------------------------------------------------
 
 def search(filters, page):
@@ -99,8 +117,8 @@ def search(filters, page):
         # instr, not LIKE: % and _ in the search text are ordinary characters.
         conditions.append(
             "(instr(lower(item_name), lower(?)) OR instr(lower(asset_tag), lower(?))"
-            " OR instr(lower(target_username), lower(?)))")
-        params += [filters["item"]] * 3
+            " OR instr(lower(target_username), lower(?)) OR instr(lower(list_entry), lower(?)))")
+        params += [filters["item"]] * 4
     rows = get_db().execute(
         f"SELECT * FROM audit_log WHERE {' AND '.join(conditions)}"
         " ORDER BY id DESC LIMIT ? OFFSET ?",

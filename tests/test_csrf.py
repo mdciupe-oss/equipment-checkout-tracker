@@ -238,7 +238,7 @@ def test_login_with_token_works(client, make_user):
 
 def test_add_item_with_token_works(logged_in, app):
     response = logged_in.post("/items/new", data={
-        "name": "Dell Laptop", "category": "Laptop",
+        "name": "Dell Laptop", "category": "Other",  # this app has only the built-in category
         "asset_tag": "LAP-001", "condition": "Good",
         "csrf_token": token_from(logged_in, "/items/new"),
     })
@@ -275,6 +275,7 @@ def test_logged_in_pages_have_token_in_every_form(logged_in, app, path):
 
 @pytest.mark.parametrize("path", [
     "/admin/users/", "/admin/users/new", "/admin/users/1/department", "/audit/",
+    "/admin/lists/", "/admin/lists/departments/1/rename",  # (category 1 is "Other": no rename)
 ])
 def test_admin_pages_have_token_in_every_form(logged_in, app, make_user, path):
     # alice (account 1) is made an admin; bob and gone show every row button.

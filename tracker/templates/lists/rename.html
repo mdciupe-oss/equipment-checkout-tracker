@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Rename{% endblock %}
+{% block content %}
+  <h1>Rename {{ what }} "{{ entry.name }}"</h1>
+
+  {% if note %}<p class="hint">{{ note }}</p>{% endif %}
+
+  <form method="post" novalidate data-unsaved-guard{% if error %} data-start-dirty{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="name">New name</label>
+    <input id="name" name="name" value="{{ name }}" maxlength="{{ max_length }}" required autofocus>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+
+    <div class="actions">
+      <button type="submit" data-disable-until-changed>Save</button>
+      <a class="button" href="{{ url_for('lists.index') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}
