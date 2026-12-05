@@ -20,7 +20,7 @@
 [ ] An admin can reset a user's password; the user must choose a new one at the next login.
 [ ] Category is required and chosen from a list that includes "Other"; Brand is optional and chosen from a list.
 [ ] Only an admin can add, rename, or deactivate categories and brands; an entry in use is never deleted.
-[ ] A logged-in user who opens the login or register page is taken to the equipment list.
+[ ] A logged-in user who opens the login page is taken to the equipment list.
 [ ] After logging out, the browser's Back button never shows a page with equipment data; pages are not stored by the browser.
 [ ] After logging in, pressing Back never shows a filled-in username or password.
 [ ] Log out works even from a page that was open for a long time.
@@ -31,3 +31,5 @@
 [ ] Return, retire, and reactivate ask for confirmation, naming the item and asset tag.
 [ ] A user is logged out automatically after 15 minutes of inactivity.
 [ ] A temporary password from a reset stops working after 24 hours.
+[ ] A new account gets a temporary password, shown once to the admin; the user must choose their own at first login. The first admin is created with the create-admin command.
+[ ] Creating, deactivating, and reactivating an account and changing its department are recorded in the audit log; an admin can't deactivate their own account.

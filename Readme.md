@@ -33,7 +33,7 @@ New-Item -ItemType Directory -Force instance | Out-Null
 Alternatively, set the `TRACKER_SECRET_KEY` environment variable (it takes precedence over the file).
 This is the way to go on a hosting service such as Replit, using its Secrets settings.
 
-Start the app, then open http://127.0.0.1:5000 and register an account:
+Start the app, then open http://127.0.0.1:5000:
 
 ```powershell
 .\.venv\Scripts\python.exe -m flask --app tracker run --debug
@@ -41,15 +41,28 @@ Start the app, then open http://127.0.0.1:5000 and register an account:
 
 The database (`instance/tracker.sqlite`) and its tables are created automatically on first start.
 
-## Make someone an admin
+## Accounts
 
-Register the account first, then run this from the project folder:
+There is no Register page: admins create accounts on the Users page. Each new account gets a
+temporary password, shown once to the admin, and the user chooses their own when they first log in.
+
+Create the first admin from the project folder (the department must already exist, e.g. "Library"):
+
+```powershell
+.\.venv\Scripts\python.exe -m flask --app tracker create-admin <username> --department "Library"
+```
+
+It prints a temporary password that works for 24 hours.
+
+To make an existing account an admin, or give an account a new temporary password
+(for example an admin who forgot theirs):
 
 ```powershell
 .\.venv\Scripts\python.exe -m flask --app tracker make-admin <username>
+.\.venv\Scripts\python.exe -m flask --app tracker reset-password <username>
 ```
 
-It takes effect on that user's next click.
+Changes take effect on that user's next click.
 
 ## Run the tests
 

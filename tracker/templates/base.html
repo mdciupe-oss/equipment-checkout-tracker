@@ -47,6 +47,7 @@
     .hint { color: #555; font-size: .9em; }
     input[readonly] { background: #eee; color: #666; border: 1px solid #bbb; }
     tr.overdue td { background: #fdecea; }
+    .warning { background: #fff4ce; border: 1px solid #b58900; border-radius: 4px; padding: .25rem 1rem; margin: 1rem 0; }
     .temp-password code { font-size: 1.6rem; letter-spacing: .08em; padding: .3rem .6rem;
                           background: #f4f4f4; border: 1px solid #ccc; border-radius: 4px; }
     .badge-overdue { background: #b00020; color: #fff; padding: .1rem .45rem;
@@ -72,7 +73,6 @@
     {% else %}
       <span class="nav-user"></span>
       <a href="{{ url_for('auth.login') }}">Log in</a>
-      <a href="{{ url_for('auth.register') }}">Register</a>
     {% endif %}
   </nav>
 

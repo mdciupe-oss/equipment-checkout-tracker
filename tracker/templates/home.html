@@ -5,7 +5,7 @@
   {% if g.user %}
     <p><a href="{{ url_for('items.index') }}">View equipment</a></p>
   {% else %}
-    <p><a href="{{ url_for('auth.login') }}">Log in</a> or
-       <a href="{{ url_for('auth.register') }}">register</a> to manage equipment.</p>
+    <p><a href="{{ url_for('auth.login') }}">Log in</a> to manage equipment.
+       No account yet? Ask an administrator to create one.</p>
   {% endif %}
 {% endblock %}

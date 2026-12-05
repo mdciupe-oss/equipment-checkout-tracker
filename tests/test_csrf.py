@@ -187,9 +187,8 @@ def test_refused_form_when_logged_out_leads_to_login(client):
     assert response.headers["Location"] == "/auth/login?next=/items/new"
 
 
-@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
-def test_old_login_page_when_already_logged_in_leads_to_equipment(logged_in, app, path):
-    response = logged_in.post(path, data={"csrf_token": "from-before-logging-in"})
+def test_old_login_page_when_already_logged_in_leads_to_equipment(logged_in, app):
+    response = logged_in.post("/auth/login", data={"csrf_token": "from-before-logging-in"})
 
     assert response.status_code == 302
     assert response.headers["Location"] == "/items/"
@@ -208,16 +207,6 @@ def test_login_without_token_is_rejected(client, make_user):
 
     assert response.status_code == 400
     assert not is_logged_in(client)
-
-
-def test_register_without_token_is_rejected(client, app):
-    response = client.post("/auth/register", data={
-        "username": "bob", "password": TEST_PASSWORD,
-        "confirm_password": TEST_PASSWORD, "department_id": "1",
-    })
-
-    assert response.status_code == 400
-    assert user_count(app) == 0
 
 
 def test_token_from_another_session_is_rejected(app, make_user):
@@ -267,9 +256,8 @@ def assert_every_post_form_has_token(response, path):
         assert b'name="csrf_token"' in form, f"a POST form on {path} has no CSRF token"
 
 
-@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
-def test_logged_out_pages_have_token_in_every_form(client, path):
-    assert_every_post_form_has_token(client.get(path), path)
+def test_login_page_has_token_in_every_form(client):
+    assert_every_post_form_has_token(client.get("/auth/login"), "/auth/login")
 
 
 @pytest.mark.parametrize("path", [
@@ -281,5 +269,20 @@ def test_logged_in_pages_have_token_in_every_form(logged_in, app, path):
     add_item_row(app, "LAP-001")
     add_item_row(app, "LAP-002", status="Retired")
     add_checked_out_item_row(app, "LAP-003")
+
+    assert_every_post_form_has_token(logged_in.get(path), path)
+
+
+@pytest.mark.parametrize("path", [
+    "/admin/users/", "/admin/users/new", "/admin/users/1/department", "/audit/",
+])
+def test_admin_pages_have_token_in_every_form(logged_in, app, make_user, path):
+    # alice (account 1) is made an admin; bob and gone show every row button.
+    make_user("bob")
+    make_user("gone", is_active=False)
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE user_account SET role = 'admin' WHERE id = 1")
+        db.commit()
 
     assert_every_post_form_has_token(logged_in.get(path), path)

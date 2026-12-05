@@ -1,39 +1,8 @@
 import pytest
-from werkzeug.security import check_password_hash
 
 from tracker.db import get_db
 
 from conftest import TEST_PASSWORD, TEST_USERNAME, log_in
-
-
-def department_id(app, name="Library"):
-    with app.app_context():
-        return get_db().execute(
-            "SELECT id FROM department WHERE name = ?", (name,)
-        ).fetchone()["id"]
-
-
-def register(client, app, **overrides):
-    data = {
-        "username": TEST_USERNAME,
-        "password": TEST_PASSWORD,
-        "confirm_password": TEST_PASSWORD,
-        "department_id": str(department_id(app)),
-    }
-    data.update(overrides)
-    return client.post("/auth/register", data=data)
-
-
-def user_row(app, username=TEST_USERNAME):
-    with app.app_context():
-        return get_db().execute(
-            "SELECT * FROM user_account WHERE username = ?", (username,)
-        ).fetchone()
-
-
-def user_count(app):
-    with app.app_context():
-        return get_db().execute("SELECT COUNT(*) FROM user_account").fetchone()[0]
 
 
 # --- Logged-out visitors -----------------------------------------------------
@@ -68,17 +37,16 @@ def test_logged_out_visitor_cannot_add_item(client, app):
     assert count == 0
 
 
-@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
-def test_form_starts_in_the_username_field(client, path):
-    page = client.get(path).text
+def test_login_form_starts_in_the_username_field(client):
+    page = client.get("/auth/login").text
 
     assert page.count(" autofocus") == 1
     [username_field] = [line for line in page.splitlines() if 'id="username"' in line]
     assert " autofocus" in username_field
 
 
-@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
-def test_password_pages_are_not_stored_by_the_browser(client, path):
+def test_login_page_is_not_stored_by_the_browser(client):
+    path = "/auth/login"
     for response in (client.get(path), client.post(path, data={"username": "x", "password": "y"})):
         assert response.headers["Cache-Control"] == "no-store"
         assert "data-clear-on-back" in response.text
@@ -123,40 +91,42 @@ def test_home_page_is_public(client):
     assert b"Log in" in response.data
 
 
-# --- Register and log in -------------------------------------------------------
+# --- No registering: only admins create accounts (see test_admin_users.py) ----
 
-def test_register_then_log_in(client, app):
-    response = register(client, app)
-    assert response.status_code == 302
-    assert response.headers["Location"] == "/auth/login"
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_there_is_no_register_page(client, app, method):
+    response = client.open("/auth/register", method=method, data={
+        "username": "mallory", "password": TEST_PASSWORD,
+        "confirm_password": TEST_PASSWORD, "department_id": "1",
+    })
+
+    assert response.status_code == 404
+    with app.app_context():
+        assert get_db().execute("SELECT COUNT(*) FROM user_account").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("path", ["/", "/auth/login"])
+def test_logged_out_pages_say_to_ask_an_admin(client, path):
+    page = client.get(path).text
+
+    assert "Register" not in page and "register" not in page
+    assert "Ask an administrator to create one." in page
+
+
+def test_log_in_shows_who_you_are(client, make_user):
+    make_user()
 
     response = log_in(client, follow_redirects=True)
-    assert response.status_code == 200
+
     assert response.request.path == "/items/"
     assert b"alice (Library)" in response.data
     assert b"Log out" in response.data
-
-
-def test_new_user_gets_default_role_active_flag_and_department(client, app):
-    register(client, app)
-
-    row = user_row(app)
-    assert row["role"] == "user"
-    assert row["is_active"] == 1
-    assert row["department_id"] == department_id(app)
 
 
 def test_three_sample_departments_exist(client, app):
     with app.app_context():
         names = [r["name"] for r in get_db().execute("SELECT name FROM department")]
     assert sorted(names) == ["Computer Science", "Facilities", "Library"]
-
-
-def test_register_page_lists_departments(client):
-    response = client.get("/auth/register")
-
-    for name in (b"Computer Science", b"Library", b"Facilities"):
-        assert name in response.data
 
 
 def test_log_out(logged_in, app):
@@ -251,65 +221,3 @@ def test_user_deactivated_while_logged_in_is_logged_out(logged_in, app):
     assert logged_in.get("/items/").status_code == 302
 
 
-# --- Password storage -------------------------------------------------------
-
-def test_stored_password_is_hashed_not_plain_text(client, app):
-    register(client, app)
-
-    stored = user_row(app)["password_hash"]
-    assert stored != TEST_PASSWORD
-    assert TEST_PASSWORD not in stored
-    assert stored.startswith(("scrypt:", "pbkdf2:"))
-    assert check_password_hash(stored, TEST_PASSWORD)
-
-
-def test_same_password_gives_different_hashes(client, app):
-    register(client, app, username="alice")
-    register(client, app, username="bob")
-
-    assert user_row(app, "alice")["password_hash"] != user_row(app, "bob")["password_hash"]
-
-
-# --- Registration rules -------------------------------------------------------
-
-@pytest.mark.parametrize("overrides, message", [
-    pytest.param({"username": ""}, b"Username is required.",
-                 id="missing-username"),
-    pytest.param({"username": "   "}, b"Username is required.",
-                 id="blank-username"),
-    pytest.param({"password": "short", "confirm_password": "short"}, b"at least 8 characters.",
-                 id="password-too-short"),
-    pytest.param({"confirm_password": "something-else"}, b"Passwords do not match.",
-                 id="passwords-do-not-match"),
-    pytest.param({"department_id": ""}, b"Choose a department from the list.",
-                 id="missing-department"),
-    pytest.param({"department_id": "9999"}, b"Choose a department from the list.",
-                 id="unknown-department"),
-    pytest.param({"department_id": "²"}, b"Choose a department from the list.",
-                 id="odd-digit-department"),
-    pytest.param({"department_id": "9" * 30}, b"Choose a department from the list.",
-                 id="huge-number-department"),
-])
-def test_invalid_registration_is_rejected(client, app, overrides, message):
-    response = register(client, app, **overrides)
-
-    assert response.status_code == 400
-    assert message in response.data
-    assert user_count(app) == 0
-
-
-@pytest.mark.parametrize("duplicate", ["alice", "ALICE"])
-def test_duplicate_username_is_rejected(client, app, duplicate):
-    register(client, app)
-
-    response = register(client, app, username=duplicate)
-
-    assert response.status_code == 400
-    assert b"is already taken." in response.data
-    assert user_count(app) == 1
-
-
-def test_rejected_registration_does_not_echo_password(client, app):
-    response = register(client, app, confirm_password="something-else")
-
-    assert TEST_PASSWORD.encode() not in response.data

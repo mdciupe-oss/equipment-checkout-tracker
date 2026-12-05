@@ -1,20 +1,35 @@
 {% extends "base.html" %}
 {% block title %}Users{% endblock %}
+
+{% macro disabled(label, reason) %}
+  <span title="{{ reason }}"><button type="button" disabled>{{ label }}</button></span>
+{% endmacro %}
+
+{% macro post_button(label, url, question) %}
+  <form method="post" action="{{ url }}" data-confirm="{{ question }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">{{ label }}</button>
+  </form>
+{% endmacro %}
+
 {% block content %}
   <h1>Users</h1>
+  <p><a class="button" href="{{ url_for('admin.new_user') }}">Add an account</a></p>
 
   <div class="table-scroll">
   <table>
     <thead>
-      <tr><th>Username</th><th>Department</th><th>Role</th><th>Status</th><th>Password</th><th>Actions</th></tr>
+      <tr><th>Username</th><th>Department</th><th>Role</th><th>Status</th><th>Checked out</th><th>Password</th><th>Actions</th></tr>
     </thead>
     <tbody>
       {% for u in users %}
+        {% set who = u.username ~ " (" ~ u.department_name ~ ")" %}
         <tr{% if not u.is_active %} class="retired"{% endif %}>
           <td>{{ u.username }}</td>
           <td>{{ u.department_name }}</td>
           <td>{{ "Admin" if u.role == "admin" else "User" }}</td>
           <td>{{ "Active" if u.is_active else "Inactive" }}</td>
+          <td>{{ u.open_checkouts or "" }}</td>
           <td>
             {% if u.temp_expired %}Temporary password expired
             {% elif u.must_change_password %}Must choose a new one{% endif %}
@@ -22,13 +37,23 @@
           <td>
             <div class="actions">
               {% if u.reset_refusal %}
-                <span title="{{ u.reset_refusal }}"><button type="button" disabled>Reset password</button></span>
+                {{ disabled("Reset password", u.reset_refusal) }}
               {% else %}
-                <form method="post" action="{{ url_for('admin.reset_password', user_id=u.id) }}"
-                      data-confirm="Reset the password of {{ u.username }} ({{ u.department_name }})? They will be logged out everywhere and must choose a new password.">
-                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                  <button type="submit">Reset password</button>
-                </form>
+                {{ post_button("Reset password", url_for("admin.reset_password", user_id=u.id),
+                               "Reset the password of " ~ who ~ "? They will be logged out everywhere and must choose a new password.") }}
+              {% endif %}
+
+              <a class="button" href="{{ url_for('admin.department', user_id=u.id) }}">Change department</a>
+
+              {% if not u.is_active %}
+                {{ post_button("Reactivate", url_for("admin.reactivate", user_id=u.id),
+                               "Reactivate " ~ who ~ "? They will be able to log in again.") }}
+              {% elif u.deactivate_refusal %}
+                {{ disabled("Deactivate", u.deactivate_refusal) }}
+              {% else %}
+                {{ post_button("Deactivate", url_for("admin.deactivate", user_id=u.id),
+                               "Deactivate " ~ who ~ "? They will be logged out and can't log in until reactivated."
+                               ~ u.checkouts_warning) }}
               {% endif %}
             </div>
           </td>

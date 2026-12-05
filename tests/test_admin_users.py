@@ -1,0 +1,576 @@
+"""Admins manage accounts: create, deactivate, reactivate, change department;
+and the create-admin command for the first admin (criteria 2, 15, 16).
+
+Alice is a regular user in Library, Bob one in Facilities.
+Dana is an admin in Library. The clock and today's date are fixed.
+"""
+import html
+import re
+from datetime import date, datetime, timezone
+
+import pytest
+from werkzeug.security import check_password_hash
+
+from tracker import auth, dates
+from tracker.db import get_db
+
+from conftest import TEST_PASSWORD, flashes, log_in
+
+NEW_PASSWORD = "brand-new-password"
+HOUR = 3600
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """clock(hours) moves time forward. Starts at 2026-12-01 12:00:00 UTC."""
+    current = [datetime(2026, 12, 1, 12, tzinfo=timezone.utc).timestamp()]
+    monkeypatch.setattr(auth, "now", lambda: current[0])
+    monkeypatch.setattr(dates, "today", lambda: date(2026, 12, 1))
+
+    def advance(hours):
+        current[0] += hours * HOUR
+    return advance
+
+
+def run(app, sql, params=()):
+    with app.app_context():
+        db = get_db()
+        rows = [dict(r) for r in db.execute(sql, params)]
+        db.commit()
+        return rows
+
+
+def account(app, username):
+    rows = run(app, "SELECT * FROM user_account WHERE username = ?", (username,))
+    return rows[0] if rows else None
+
+
+def accounts(app):
+    return run(app, "SELECT * FROM user_account ORDER BY id")
+
+
+def log(app):
+    return run(app, "SELECT username, action, target_username, department, details"
+                    " FROM audit_log WHERE target_username IS NOT NULL ORDER BY id")
+
+
+def department_id(app, name):
+    return run(app, "SELECT id FROM department WHERE name = ?", (name,))[0]["id"]
+
+
+@pytest.fixture
+def browser(app, make_user):
+    def _browser(name, department="Library", admin=False):
+        make_user(name, department=department)
+        if admin:
+            run(app, "UPDATE user_account SET role = 'admin' WHERE username = ?", (name,))
+        client = app.test_client()
+        log_in(client, name)
+        return client
+    return _browser
+
+
+@pytest.fixture
+def dana(browser):
+    return browser("dana", admin=True)
+
+
+@pytest.fixture
+def alice(browser):
+    return browser("alice")
+
+
+def said(response):
+    """The one-time messages, as a person reads them (no &#34; etc.)."""
+    return html.unescape(flashes(response))
+
+
+def text(response):
+    return html.unescape(response.text)
+
+
+def is_logged_in(client):
+    return client.get("/items/").status_code == 200
+
+
+def can_log_in(app, name, password=TEST_PASSWORD):
+    return log_in(app.test_client(), name, password).status_code == 302
+
+
+def temporary_password(response):
+    return re.search(r"<code>([^<]+)</code>", response.text).group(1)
+
+
+def create(admin, app, username="erin", department="Library", **extra):
+    return admin.post("/admin/users/new", data={
+        "username": username, "department_id": str(department_id(app, department)), **extra})
+
+
+def row_buttons(page, username):
+    """{label: None if it can be clicked, else why not} in that user's row."""
+    row = re.search(rf"<tr[^>]*>\s*<td>{username}</td>(.*?)</tr>", page, re.S).group(1)
+    found = {label: None for label in re.findall(r'<button type="submit">(.*?)</button>', row)}
+    found.update({label: None for label in re.findall(r'<a class="button"[^>]*>(.*?)</a>', row)})
+    found.update({label: reason for reason, label in re.findall(
+        r'<span title="([^"]+)"><button type="button" disabled>(.*?)</button></span>', row)})
+    return found
+
+
+def confirm_question(page, action, user_id):
+    return re.search(rf'action="/admin/users/{user_id}/{action}" data-confirm="([^"]*)"', page).group(1)
+
+
+# --- Creating an account ------------------------------------------------------
+
+def test_admin_creates_an_account_with_a_temporary_password(app, dana):
+    response = create(dana, app, "erin", "Facilities")
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "<h1>Account created</h1>" in response.text
+    password = temporary_password(response)
+    assert re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", password)
+    assert "shown <strong>only on this page</strong>" in response.text
+    assert "2026-12-02 12:00:00 UTC" in response.text  # 24 hours
+
+    erin = account(app, "erin")
+    assert (erin["role"], erin["is_active"], erin["must_change_password"]) == ("user", 1, 1)
+    assert erin["department_id"] == department_id(app, "Facilities")
+    assert password not in str(erin) and check_password_hash(erin["password_hash"], password)
+    assert password not in dana.get("/admin/users/").text
+    with dana.session_transaction() as session:
+        assert password not in str(dict(session))
+
+
+def test_new_user_must_choose_a_password_first(app, dana):
+    password = temporary_password(create(dana, app))
+    erin = app.test_client()
+
+    assert log_in(erin, "erin", password).headers["Location"] == "/auth/password"
+    assert erin.get("/items/").headers["Location"] == "/auth/password"
+    erin.post("/auth/password", data={"current_password": password, "new_password": NEW_PASSWORD,
+                                      "confirm_password": NEW_PASSWORD})
+
+    assert is_logged_in(erin)
+    assert "erin (Library)" in erin.get("/items/").text
+    assert can_log_in(app, "erin", NEW_PASSWORD) and not can_log_in(app, "erin", password)
+
+
+@pytest.mark.parametrize("hours, works", [(23.9, True), (24.1, False)])
+def test_new_accounts_temporary_password_expires(app, dana, clock, hours, works):
+    password = temporary_password(create(dana, app))
+    clock(hours)
+
+    assert can_log_in(app, "erin", password) is works
+
+
+def test_temporary_passwords_differ_between_accounts(app, dana):
+    assert temporary_password(create(dana, app, "erin")) != temporary_password(create(dana, app, "finn"))
+
+
+def test_new_account_form(app, dana):
+    page = dana.get("/admin/users/new").text
+
+    for name in ("Computer Science", "Library", "Facilities"):
+        assert f">{name}</option>" in page
+    [username_field] = [line for line in page.splitlines() if 'id="username"' in line]
+    assert " autofocus" in username_field and " required" in username_field
+    assert "data-disable-until-complete" in page and "data-unsaved-guard" in page
+    assert 'type="password"' not in page  # the admin never chooses the password
+
+
+def test_users_page_links_to_the_new_account_form(dana):
+    assert 'href="/admin/users/new">Add an account</a>' in dana.get("/admin/users/").text
+
+
+@pytest.mark.parametrize("fields, message", [
+    pytest.param({"username": ""}, "Username is required.", id="missing-username"),
+    pytest.param({"username": "   "}, "Username is required.", id="blank-username"),
+    pytest.param({"username": "x" * 41}, "at most 40 characters.", id="too-long"),
+    pytest.param({"username": "alice"}, 'Username "alice" is already taken.', id="duplicate"),
+    pytest.param({"username": "ALICE"}, 'Username "ALICE" is already taken.', id="duplicate-other-case"),
+    pytest.param({"department_id": ""}, "Choose a department from the list.", id="missing-department"),
+    pytest.param({"department_id": "9999"}, "Choose a department from the list.", id="unknown-department"),
+    pytest.param({"department_id": "²"}, "Choose a department from the list.", id="odd-digit"),
+    pytest.param({"department_id": "9" * 30}, "Choose a department from the list.", id="huge-number"),
+])
+def test_invalid_new_account_is_rejected(app, dana, alice, fields, message):
+    before = accounts(app)
+    data = {"username": "erin", "department_id": str(department_id(app, "Library")), **fields}
+
+    response = dana.post("/admin/users/new", data=data)
+
+    assert response.status_code == 400
+    assert message in text(response)
+    assert accounts(app) == before
+    assert "<code>" not in response.text
+    if fields.get("username", "").strip():
+        assert f'value="{fields["username"]}"' in response.text  # keeps what was typed
+
+
+def test_exactly_40_characters_is_fine(app, dana):
+    assert create(dana, app, "x" * 40).status_code == 200
+
+
+def test_new_account_cannot_be_made_an_admin_from_the_form(app, dana):
+    create(dana, app, role="admin")
+
+    assert account(app, "erin")["role"] == "user"
+
+
+def test_regular_user_cannot_create_accounts(app, alice):
+    assert alice.get("/admin/users/new").status_code == 403
+    assert create(alice, app).status_code == 403
+    assert account(app, "erin") is None
+
+
+def test_creating_needs_login(app, client):
+    assert client.get("/admin/users/new").headers["Location"].startswith("/auth/login")
+    create(client, app)
+    assert account(app, "erin") is None
+
+
+def test_creation_is_recorded_without_the_password(app, dana):
+    password = temporary_password(create(dana, app, "erin", "Facilities"))
+
+    assert log(app) == [{
+        "username": "dana", "action": "Create account", "target_username": "erin",
+        "department": "Facilities",
+        "details": "role: user; temporary password expires: 2026-12-02 12:00:00 UTC",
+    }]
+    assert password not in str(run(app, "SELECT * FROM audit_log"))
+
+
+def test_account_is_not_created_if_it_cannot_be_recorded(app, dana):
+    run(app, "CREATE TRIGGER fail BEFORE INSERT ON audit_log"
+             " BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+
+    with pytest.raises(Exception, match="simulated failure"):
+        create(dana, app)
+
+    assert account(app, "erin") is None
+
+
+# --- The create-admin command ---------------------------------------------------
+
+def create_admin(app, *args):
+    return app.test_cli_runner().invoke(args=["create-admin", *args])
+
+
+def test_command_creates_the_first_admin(app, monkeypatch):
+    monkeypatch.setattr("getpass.getuser", lambda: "server-person")
+
+    result = create_admin(app, "dana", "--department", "Library")
+
+    assert result.exit_code == 0, result.output
+    assert 'Created admin "dana" (Library).' in result.output
+    password = re.search(r"Temporary password: (\S+)", result.output).group(1)
+    assert "It works until 2026-12-02 12:00:00 UTC." in result.output
+    dana = account(app, "dana")
+    assert (dana["role"], dana["is_active"], dana["must_change_password"]) == ("admin", 1, 1)
+    assert password not in str(dana)
+    assert log_in(app.test_client(), "dana", password).headers["Location"] == "/auth/password"
+    [entry] = run(app, "SELECT * FROM audit_log")
+    assert (entry["username"], entry["user_id"], entry["action"], entry["target_username"]) == (
+        "command line", None, "Create account", "dana")
+    assert entry["details"] == ("run as: server-person; role: admin;"
+                                " temporary password expires: 2026-12-02 12:00:00 UTC")
+
+
+def test_command_department_ignores_case_and_spaces(app):
+    assert create_admin(app, " dana ", "--department", " computer science ").exit_code == 0
+    assert account(app, "dana")["department_id"] == department_id(app, "Computer Science")
+
+
+@pytest.mark.parametrize("args, message", [
+    pytest.param(["dana", "--department", "Kitchen"],
+                 'There is no department named "Kitchen". Choose one of: "Computer Science", '
+                 '"Facilities", "Library".', id="unknown-department"),
+    pytest.param(["alice", "--department", "Library"], 'Username "alice" is already taken.',
+                 id="taken"),
+    pytest.param(["   ", "--department", "Library"], "Username is required.", id="blank"),
+    pytest.param(["dana"], "Missing option '--department'", id="no-department"),
+    pytest.param([], "Missing argument 'USERNAME'", id="no-username"),
+])
+def test_command_refuses(app, make_user, args, message):
+    make_user("alice")
+    before = accounts(app)
+
+    result = create_admin(app, *args)
+
+    assert result.exit_code != 0
+    assert message in result.output
+    assert accounts(app) == before
+    assert run(app, "SELECT * FROM audit_log") == []
+
+
+# --- Deactivating and reactivating -----------------------------------------------
+
+def test_deactivated_user_is_logged_out_and_cannot_log_in(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+
+    response = dana.post(f"/admin/users/{alice_id}/deactivate", follow_redirects=True)
+
+    assert 'Deactivated "alice". They have been logged out and can\'t log in.' in said(response)
+    assert account(app, "alice")["is_active"] == 0
+    assert not is_logged_in(alice)
+    assert not can_log_in(app, "alice")
+    assert log(app) == [{"username": "dana", "action": "Deactivate account",
+                         "target_username": "alice", "department": "Library", "details": ""}]
+
+
+def test_reactivated_user_can_log_in_again(app, dana, make_user):
+    gone_id = make_user("gone", is_active=False)
+
+    response = dana.post(f"/admin/users/{gone_id}/reactivate", follow_redirects=True)
+
+    assert 'Reactivated "gone". They can log in again.' in said(response)
+    assert can_log_in(app, "gone")
+    assert log(app)[-1]["action"] == "Reactivate account"
+
+
+def test_buttons_depend_on_the_account(app, dana, alice, make_user):
+    make_user("gone", is_active=False)
+    page = dana.get("/admin/users/").text
+
+    assert row_buttons(page, "alice") == {
+        "Reset password": None, "Change department": None, "Deactivate": None}
+    assert row_buttons(page, "gone") == {
+        "Reset password": '&#34;gone&#34; is inactive.', "Change department": None, "Reactivate": None}
+    assert row_buttons(page, "dana") == {
+        "Reset password": "Use Change password for your own account.", "Change department": None,
+        "Deactivate": "You can&#39;t deactivate your own account."}
+
+
+def test_admin_cannot_deactivate_themselves(app, dana):
+    response = dana.post(f"/admin/users/{account(app, 'dana')['id']}/deactivate", follow_redirects=True)
+
+    assert "You can't deactivate your own account." in said(response)
+    assert account(app, "dana")["is_active"] == 1 and is_logged_in(dana)
+    assert log(app) == []
+
+
+def test_another_admin_can_be_deactivated(app, dana, browser):
+    other = browser("olga", admin=True)
+
+    dana.post(f"/admin/users/{account(app, 'olga')['id']}/deactivate")
+
+    assert not is_logged_in(other)
+
+
+def test_deactivating_or_reactivating_twice_changes_nothing(app, dana, make_user):
+    gone_id = make_user("gone", is_active=False)
+    alice_id = make_user("alice")
+
+    response = dana.post(f"/admin/users/{alice_id}/reactivate", follow_redirects=True)
+    assert '"alice" is already active.' in said(response)
+    response = dana.post(f"/admin/users/{gone_id}/deactivate", follow_redirects=True)
+    assert '"gone" is already inactive.' in said(response)
+
+    assert [a["is_active"] for a in accounts(app)] == [1, 0, 1]
+    assert log(app) == []
+
+
+def test_concurrent_change_is_reported_not_recorded(app, dana, alice, monkeypatch):
+    from tracker import admin
+    monkeypatch.setattr(admin, "set_active", lambda user_id, active: False)
+
+    response = dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate", follow_redirects=True)
+
+    assert '"alice" was just changed by someone else.' in said(response)
+    assert log(app) == []
+
+
+@pytest.mark.parametrize("action", ["deactivate", "reactivate"])
+def test_regular_user_cannot_change_accounts(app, alice, make_user, action):
+    bob_id = make_user("bob", is_active=action == "deactivate")
+    before = accounts(app)
+
+    assert alice.post(f"/admin/users/{bob_id}/{action}").status_code == 403
+    assert accounts(app) == before
+
+
+@pytest.mark.parametrize("action", ["deactivate", "reactivate", "department"])
+def test_missing_account_is_not_found(dana, action):
+    assert dana.post(f"/admin/users/9999/{action}").status_code == 404
+
+
+def test_account_is_not_deactivated_if_it_cannot_be_recorded(app, dana, alice):
+    run(app, "CREATE TRIGGER fail BEFORE INSERT ON audit_log"
+             " BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+
+    with pytest.raises(Exception, match="simulated failure"):
+        dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
+
+    assert account(app, "alice")["is_active"] == 1
+
+
+# --- Open checkouts when deactivating -----------------------------------------------
+
+def add_and_check_out(client, tag, borrower_id):
+    client.post("/items/new", data={"name": f"Item {tag}", "category": "Misc",
+                                    "asset_tag": tag, "condition": "Good"})
+    item_id = run_item_id(client, tag)
+    client.post(f"/items/{item_id}/checkout", data={"borrower_id": str(borrower_id),
+                                                   "due_date": "2026-12-15"})
+
+
+def run_item_id(client, tag):
+    page = client.get("/items/").text
+    return re.search(rf"<td>{tag}</td>.*?/items/(\d+)/", page, re.S).group(1)
+
+
+def test_deactivate_warns_about_items_still_checked_out(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+    add_and_check_out(alice, "LIB-002", alice_id)
+
+    page = dana.get("/admin/users/").text
+    question = confirm_question(page, "deactivate", alice_id)
+    assert question == ("Deactivate alice (Library)? They will be logged out and can&#39;t log in"
+                        " until reactivated. They have 2 items checked out, which will stay"
+                        " checked out; an admin can return them.")
+    assert re.search(r"<td>alice</td>.*?<td>2</td>", page, re.S)
+
+    response = dana.post(f"/admin/users/{alice_id}/deactivate", follow_redirects=True)
+
+    assert "2 items still checked out to them." in said(response)
+    assert log(app)[-1]["details"] == "open checkouts: 2"
+    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 2
+    dana.post(f"/items/{run_item_id(dana, 'LIB-001')}/return")  # an admin can still return them
+    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 1
+
+
+def test_no_checkout_warning_when_nothing_is_checked_out(app, dana, alice):
+    question = confirm_question(dana.get("/admin/users/").text, "deactivate", account(app, "alice")["id"])
+
+    assert "checked out" not in question
+
+
+def test_deactivated_user_is_no_longer_a_borrower(app, dana, alice):
+    dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
+    dana.post("/items/new", data={"name": "Laptop", "category": "Misc",
+                                  "asset_tag": "LIB-001", "condition": "Good"})
+
+    page = dana.get(f"/items/{run_item_id(dana, 'LIB-001')}/checkout").text
+
+    assert ">alice</option>" not in page
+
+
+# --- Changing a department ----------------------------------------------------------
+
+def move(admin, app, username, department):
+    return admin.post(f"/admin/users/{account(app, username)['id']}/department",
+                      data={"department_id": str(department_id(app, department))})
+
+
+def test_change_department(app, dana, alice, browser):
+    bob = browser("bob", "Facilities")
+    bob.post("/items/new", data={"name": "Drill", "category": "Misc",
+                                 "asset_tag": "FAC-001", "condition": "Good"})
+
+    response = move(dana, app, "alice", "Facilities")
+
+    assert response.headers["Location"] == "/admin/users/"
+    assert 'Moved "alice" from Library to Facilities.' in said(dana.get("/admin/users/"))
+    assert account(app, "alice")["department_id"] == department_id(app, "Facilities")
+    page = alice.get("/items/").text  # takes effect on the next click
+    assert "alice (Facilities)" in page and "FAC-001" in page
+    assert log(app) == [{"username": "dana", "action": "Change department", "target_username": "alice",
+                         "department": "Facilities", "details": "department: Library → Facilities"}]
+
+
+def test_department_page(app, dana, alice):
+    page = dana.get(f"/admin/users/{account(app, 'alice')['id']}/department").text
+
+    assert "<h1>Change the department of alice</h1>" in page
+    assert f'<option value="{department_id(app, "Library")}" selected>Library</option>' in page
+    assert "data-disable-until-changed" in page and "data-unsaved-guard" in page
+    assert 'class="warning"' not in page
+
+
+def test_same_department_changes_nothing(app, dana, alice):
+    move(dana, app, "alice", "Library")
+
+    assert '"alice" is already in Library. Nothing was changed.' in said(dana.get("/admin/users/"))
+    assert log(app) == []
+
+
+@pytest.mark.parametrize("value", ["", "9999", "abc", "²"])
+def test_unknown_department_is_rejected(app, dana, alice, value):
+    response = dana.post(f"/admin/users/{account(app, 'alice')['id']}/department",
+                         data={"department_id": value})
+
+    assert response.status_code == 400
+    assert "Choose a department from the list." in response.text
+    assert account(app, "alice")["department_id"] == department_id(app, "Library")
+    assert log(app) == []
+
+
+def test_admin_can_change_their_own_department(app, dana):
+    move(dana, app, "dana", "Facilities")
+
+    assert "dana (Facilities, admin)" in dana.get("/items/").text
+
+
+def test_department_change_warns_about_items_still_checked_out(app, dana, alice):
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+
+    page = dana.get(f"/admin/users/{account(app, 'alice')['id']}/department").text
+
+    assert 'class="warning"' in page
+    assert "alice has 1 item checked out:" in page
+    assert "<li>Item LIB-001 (LIB-001, Library), due 2026-12-15</li>" in page
+    assert "an admin can return them." in page
+
+
+def test_after_moving_the_old_item_is_returned_by_an_admin(app, dana, alice):
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+    item_id = run_item_id(alice, "LIB-001")
+
+    move(dana, app, "alice", "Facilities")
+
+    assert "LIB-001" not in alice.get("/items/").text
+    assert alice.post(f"/items/{item_id}/return").status_code == 404
+    dana.post(f"/items/{item_id}/return")
+    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 0
+
+
+def test_concurrent_department_change_is_reported_not_recorded(app, dana, alice, monkeypatch):
+    from tracker import admin
+    with app.app_context():
+        stale = dict(admin.get_user(account(app, "alice")["id"]))  # Library, as Dana's page saw it
+    # Meanwhile another admin moves alice to Computer Science.
+    run(app, "UPDATE user_account SET department_id = ? WHERE username = 'alice'",
+        (department_id(app, "Computer Science"),))
+    monkeypatch.setattr(admin, "get_user", lambda user_id: stale)
+
+    move(dana, app, "alice", "Facilities")
+
+    assert "was just changed by someone else. Nothing was changed." in said(dana.get("/admin/users/"))
+    assert account(app, "alice")["department_id"] == department_id(app, "Computer Science")
+    assert log(app) == []
+
+
+def test_regular_user_cannot_change_departments(app, alice, make_user):
+    make_user("bob")
+
+    assert alice.get(f"/admin/users/{account(app, 'bob')['id']}/department").status_code == 403
+    assert move(alice, app, "bob", "Facilities").status_code == 403
+    assert account(app, "bob")["department_id"] == department_id(app, "Library")
+
+
+# --- In the audit log --------------------------------------------------------------
+
+def test_new_actions_can_be_filtered_in_the_audit_log(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    dana.post(f"/admin/users/{alice_id}/deactivate")
+    dana.post(f"/admin/users/{alice_id}/reactivate")
+    move(dana, app, "alice", "Facilities")
+    create(dana, app)
+
+    page = dana.get("/audit/").text
+    for action in ("Create account", "Deactivate account", "Reactivate account", "Change department"):
+        assert f"<option>{action}</option>" in page
+        assert f"<td>{action}</td>" in dana.get(f"/audit/?action={action}").text
+    assert "<td>Account: alice</td>" in dana.get("/audit/?item=alice").text

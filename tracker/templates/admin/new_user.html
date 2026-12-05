@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Add an account{% endblock %}
+{% block content %}
+  <h1>Add an account</h1>
+
+  {% if errors %}
+    <p class="error" role="alert">Please fix the problems below.</p>
+  {% endif %}
+
+  <p class="hint">The new user gets a temporary password, shown to you once on the next page.
+    They must choose their own password when they first log in.</p>
+
+  <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="username">Username</label>
+    <input id="username" name="username" value="{{ data.username }}" autocomplete="off" required autofocus>
+    {% if errors.username %}<p class="error">{{ errors.username }}</p>{% endif %}
+
+    <label for="department_id">Department</label>
+    <select id="department_id" name="department_id" required>
+      <option value="">Choose a department</option>
+      {% for d in departments %}
+        <option value="{{ d.id }}"{% if d.id|string == data.department_id %} selected{% endif %}>{{ d.name }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.department_id %}<p class="error">{{ errors.department_id }}</p>{% endif %}
+
+    <div class="actions">
+      <button type="submit" data-disable-until-complete>Create account</button>
+      <a class="button" href="{{ url_for('admin.users') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

@@ -134,11 +134,10 @@ def test_only_logged_in_pages_run_the_idle_script(client, make_user):
     assert 'data-idle-seconds="900" data-ping-url="/auth/ping"' in page
 
 
-# --- Login and Register are only for people who aren't logged in ---------------
+# --- Login is only for people who aren't logged in -----------------------------
 
-@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
-def test_logged_in_user_is_sent_from_login_pages_to_equipment(user, path):
-    response = user.get(path)
+def test_logged_in_user_is_sent_from_login_page_to_equipment(user):
+    response = user.get("/auth/login")
 
     assert response.status_code == 302
     assert response.headers["Location"] == "/items/"

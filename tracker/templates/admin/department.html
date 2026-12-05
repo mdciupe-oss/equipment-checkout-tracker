@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Change department{% endblock %}
+{% block content %}
+  <h1>Change the department of {{ user.username }}</h1>
+  <p>Now in: {{ user.department_name }}</p>
+
+  {% if errors %}
+    <p class="error" role="alert">Please fix the problems below.</p>
+  {% endif %}
+
+  {% if checkouts %}
+    <div class="warning">
+      <p><strong>{{ user.username }} has {{ checkouts|length }} item{{ "s" if checkouts|length != 1 }} checked out:</strong></p>
+      <ul>
+        {% for c in checkouts %}
+          <li>{{ c.name }} ({{ c.asset_tag }}, {{ c.department_name }}), due {{ c.due_date }}</li>
+        {% endfor %}
+      </ul>
+      <p>They stay checked out. After the move, {{ user.username }} can no longer see or return
+         items of another department; an admin can return them.</p>
+    </div>
+  {% endif %}
+
+  <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="department_id">New department</label>
+    <select id="department_id" name="department_id" required>
+      {% for d in departments %}
+        <option value="{{ d.id }}"{% if d.id|string == data.department_id %} selected{% endif %}>{{ d.name }}</option>
+      {% endfor %}
+    </select>
+    {% if errors.department_id %}<p class="error">{{ errors.department_id }}</p>{% endif %}
+
+    <div class="actions">
+      <button type="submit" data-disable-until-changed>Save</button>
+      <a class="button" href="{{ url_for('admin.users') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

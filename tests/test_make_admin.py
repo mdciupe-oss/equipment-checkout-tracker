@@ -135,15 +135,6 @@ def test_takes_effect_without_logging_in_again(app, logged_in):
     assert "alice (Library, admin)" in logged_in.get("/items/").text
 
 
-def test_registering_cannot_create_an_admin(app, client):
-    client.post("/auth/register", data={
-        "username": "mallory", "password": "long-enough", "confirm_password": "long-enough",
-        "department_id": "1", "role": "admin",
-    })
-
-    assert [u["role"] for u in users(app)] == ["user"]
-
-
 def test_admin_can_return_a_colleagues_checkout(app, make_user):
     """The one admin right that exists so far, with a real admin account."""
     make_user("alice")

@@ -20,15 +20,15 @@
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="name">Name</label>
-    <input id="name" name="name" value="{{ data.name }}"{% if locked %} readonly{% endif %}>
+    <input id="name" name="name" value="{{ data.name }}" required{% if locked %} readonly{% endif %}>
     {% if errors.name %}<p class="error">{{ errors.name }}</p>{% endif %}
 
     <label for="category">Category</label>
-    <input id="category" name="category" value="{{ data.category }}"{% if locked %} readonly{% endif %}>
+    <input id="category" name="category" value="{{ data.category }}" required{% if locked %} readonly{% endif %}>
     {% if errors.category %}<p class="error">{{ errors.category }}</p>{% endif %}
 
     <label for="asset_tag">Asset tag</label>
-    <input id="asset_tag" name="asset_tag" value="{{ data.asset_tag }}"{% if locked %} readonly{% endif %}>
+    <input id="asset_tag" name="asset_tag" value="{{ data.asset_tag }}" required{% if locked %} readonly{% endif %}>
     {% if errors.asset_tag %}<p class="error">{{ errors.asset_tag }}</p>{% endif %}
 
     <label for="condition">Condition</label>
@@ -40,7 +40,8 @@
     {% if errors.condition %}<p class="error">{{ errors.condition }}</p>{% endif %}
 
     <div class="actions">
-      <button type="submit"{% if disable_until_changed %} data-disable-until-changed{% endif %}>{{ submit_label }}</button>
+      {# Add: clickable once every required field has a value. Edit: once something changed. #}
+      <button type="submit" {{ "data-disable-until-changed" if disable_until_changed else "data-disable-until-complete" }}>{{ submit_label }}</button>
       <a class="button" href="{{ url_for('items.index') }}">Cancel</a>
     </div>
   </form>

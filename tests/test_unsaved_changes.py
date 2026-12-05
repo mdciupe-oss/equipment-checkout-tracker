@@ -63,6 +63,25 @@ def test_only_the_edit_form_disables_its_button_until_changed(client):
         assert b"data-disable-until-changed" not in client.get(path).data
 
 
+def test_add_form_disables_its_button_until_required_fields_are_set(client):
+    page = client.get("/items/new").text
+
+    assert '<button type="submit" data-disable-until-complete>Add item</button>' in page
+    for field in ("name", "category", "asset_tag"):
+        [line] = [line for line in page.splitlines() if f'id="{field}"' in line]
+        assert " required" in line
+    [condition] = [line for line in page.splitlines() if 'id="condition"' in line]
+    assert "required" not in condition  # it always has a value
+
+
+def test_edit_form_waits_for_a_change_not_for_completeness(client):
+    add_item(client)
+
+    page = client.get("/items/1/edit").text
+
+    assert "data-disable-until-complete" not in page
+
+
 def test_checkout_form_disables_its_button_until_both_fields_are_set(client):
     add_item(client)
 

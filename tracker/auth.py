@@ -1,12 +1,11 @@
 import getpass
-import sqlite3
 import time
 
 import click
 from flask import (
     Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for,
 )
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import check_password_hash
 
 from . import passwords
 from .db import get_db
@@ -19,6 +18,7 @@ ROLE_ADMIN = "admin"
 ROLES = [ROLE_USER, ROLE_ADMIN]
 
 MIN_PASSWORD_LENGTH = 8
+MAX_USERNAME_LENGTH = 40
 LOGIN_FAILED_MESSAGE = "Incorrect username or password."
 
 
@@ -56,17 +56,70 @@ def list_active_users(department_id):
     ).fetchall()
 
 
-def create_user(username, password, department_id):
-    db = get_db()
-    db.execute(
-        "INSERT INTO user_account (username, password_hash, department_id)"
-        " VALUES (?, ?, ?)",
-        (username, generate_password_hash(password), department_id),
-    )
-    db.commit()
+def get_department_by_name(name):
+    return get_db().execute(
+        "SELECT id, name FROM department WHERE name = ?", (name,)  # NOCASE column
+    ).fetchone()
+
+
+def create_account(username, department_id, role=ROLE_USER):
+    """A new account with a temporary password. The caller commits.
+
+    Accounts are only made by an admin (or the create-admin command): the
+    new user must choose their own password when they first log in.
+    Returns (user id, temporary password, its expiry as UTC text).
+    """
+    user_id = get_db().execute(
+        "INSERT INTO user_account (username, password_hash, department_id, role)"
+        " VALUES (?, '', ?, ?)",  # the hash is set straight away, below
+        (username, department_id, role),
+    ).lastrowid
+    password, expires = passwords.set_temporary_password(user_id, now())
+    return user_id, password, expires
+
+
+def validate_new_account(data):
+    """{field: error message} for a new account's username and department_id."""
+    errors = {}
+    if not data["username"]:
+        errors["username"] = "Username is required."
+    elif len(data["username"]) > MAX_USERNAME_LENGTH:
+        errors["username"] = f"Username can be at most {MAX_USERNAME_LENGTH} characters."
+    elif get_user_by_username(data["username"]) is not None:
+        errors["username"] = f"Username \"{data['username']}\" is already taken."
+    if data["department_id"] not in [str(d["id"]) for d in list_departments()]:
+        errors["department_id"] = "Choose a department from the list."
+    return errors
 
 
 # --- Command line ----------------------------------------------------------
+
+@bp.cli.command("create-admin")
+@click.argument("username")
+@click.option("--department", required=True, help='The department\'s name, e.g. "Library".')
+def create_admin(username, department):
+    """Create an admin account, e.g. the very first one, with a temporary password."""
+    username = username.strip()
+    found = get_department_by_name(department.strip())
+    data = {"username": username, "department_id": str(found["id"]) if found else ""}
+    errors = validate_new_account(data)
+    if "department_id" in errors:
+        names = ", ".join(f'"{d["name"]}"' for d in list_departments())
+        raise click.ClickException(f"There is no department named \"{department}\". Choose one of: {names}.")
+    if errors:
+        raise click.ClickException(errors["username"])
+
+    from . import audit  # here: audit imports this module
+
+    db = get_db()
+    with db:
+        user_id, password, expires = create_account(username, found["id"], ROLE_ADMIN)
+        audit.record_account(audit.CREATE_ACCOUNT, user_id, run_as=computer_account(),
+                             role=ROLE_ADMIN, temporary_password_expires=f"{expires} UTC")
+    click.echo(f"Created admin \"{username}\" ({found['name']}).")
+    click.echo(f"Temporary password: {password}")
+    click.echo(f"It works until {expires} UTC. They must choose a new password when they log in.")
+
 
 @bp.cli.command("make-admin")
 @click.argument("username")
@@ -215,61 +268,8 @@ def is_safe_next(target):
     )
 
 
-# --- Validation ------------------------------------------------------------
-
-def validate_registration(data):
-    errors = {}
-    if not data["username"]:
-        errors["username"] = "Username is required."
-    elif get_user_by_username(data["username"]) is not None:
-        errors["username"] = f"Username \"{data['username']}\" is already taken."
-
-    if len(data["password"]) < MIN_PASSWORD_LENGTH:
-        errors["password"] = f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
-    elif data["password"] != data["confirm_password"]:
-        errors["confirm_password"] = "Passwords do not match."
-
-    if data["department_id"] not in [str(d["id"]) for d in list_departments()]:
-        errors["department_id"] = "Choose a department from the list."
-    return errors
-
-
 # --- Views -----------------------------------------------------------------
-
-@bp.route("/register", methods=["GET", "POST"])
-def register():
-    if g.user is not None:
-        return redirect(url_for("items.index"))
-
-    data = {"username": "", "department_id": ""}
-    errors = {}
-
-    if request.method == "POST":
-        data = {
-            "username": request.form.get("username", "").strip(),
-            # Passwords are not stripped: spaces may be part of them.
-            "password": request.form.get("password", ""),
-            "confirm_password": request.form.get("confirm_password", ""),
-            "department_id": request.form.get("department_id", "").strip(),
-        }
-        errors = validate_registration(data)
-        if not errors:
-            try:
-                create_user(data["username"], data["password"], int(data["department_id"]))
-            except sqlite3.IntegrityError:
-                errors["username"] = f"Username \"{data['username']}\" is already taken."
-            else:
-                flash("Account created. Please log in.")
-                return redirect(url_for("auth.login"))
-
-    return render_template(
-        "auth/register.html",
-        data=data,
-        errors=errors,
-        departments=list_departments(),
-        min_length=MIN_PASSWORD_LENGTH,
-    ), (400 if errors else 200)
-
+# There is no Register page: only admins create accounts (see admin.py).
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():

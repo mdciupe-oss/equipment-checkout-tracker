@@ -16,8 +16,13 @@ ENDED_AUTOMATICALLY = "Checkout ended automatically"
 MAKE_ADMIN = "Make admin"
 CHANGE_PASSWORD = "Change password"
 RESET_PASSWORD = "Reset password"
+CREATE_ACCOUNT = "Create account"
+DEACTIVATE_ACCOUNT = "Deactivate account"
+REACTIVATE_ACCOUNT = "Reactivate account"
+CHANGE_DEPARTMENT = "Change department"
 ACTIONS = [ADD, EDIT, RETIRE, REACTIVATE, CHECK_OUT, RETURN, ENDED_AUTOMATICALLY,
-           MAKE_ADMIN, CHANGE_PASSWORD, RESET_PASSWORD]
+           CREATE_ACCOUNT, MAKE_ADMIN, CHANGE_PASSWORD, RESET_PASSWORD,
+           DEACTIVATE_ACCOUNT, REACTIVATE_ACCOUNT, CHANGE_DEPARTMENT]
 
 COMMAND_LINE = "command line"  # shown as the user for commands run on the server
 
