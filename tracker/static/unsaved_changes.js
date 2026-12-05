@@ -1,4 +1,4 @@
-// Warn before leaving a page with unsaved form changes.
+// Warn before leaving a page with unsaved form changes (needs confirm.js).
 // Usage: <form data-unsaved-guard> ; add data-start-dirty when the form was
 // re-shown after a rejected save (its values are on screen but not stored).
 // A submit button with data-disable-until-changed can only be clicked while
@@ -55,6 +55,42 @@
       submitting = true;
     });
 
+    // Leaving through the app's own links and buttons (nav, Cancel, Log out):
+    // ask in the app's window in the middle of the page (confirm.js).
+    function askBeforeLeaving(leave) {
+      window.askToConfirm(
+        "Leave without saving? Your changes will be lost.", "Leave", "Stay",
+        function () {
+          submitting = true; // so the browser doesn't ask a second time
+          leave();
+        }
+      );
+    }
+
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest && event.target.closest("a[href]");
+      // Ctrl/Shift/middle click opens a new tab: this page stays as it is.
+      if (!link || submitting || !isDirty() || link.target === "_blank" ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) {
+        return;
+      }
+      event.preventDefault();
+      askBeforeLeaving(function () {
+        window.location.href = link.href;
+      });
+    });
+
+    document.addEventListener("submit", function (event) {
+      var other = event.target;
+      if (other === form || submitting || !isDirty()) return;
+      event.preventDefault();
+      askBeforeLeaving(function () {
+        other.submit();
+      });
+    });
+
+    // Anything else (browser Back, refresh, closing the tab): only the
+    // browser's own question is possible, and pages can't move or style it.
     window.addEventListener("beforeunload", function (event) {
       if (!submitting && isDirty()) {
         event.preventDefault();

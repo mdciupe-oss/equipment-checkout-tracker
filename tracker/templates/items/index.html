@@ -23,12 +23,14 @@
 {% block content %}
   <h1>Equipment</h1>
   <p><a class="button" href="{{ url_for('items.new') }}">Add an item</a></p>
+  {% include "_department_filter.html" %}
+  {% set admin = g.user.role == "admin" %}
 
   {% if items %}
     <div class="table-scroll">
     <table>
       <thead>
-        <tr><th>Name</th><th>Category</th><th>Asset tag</th><th>Condition</th><th>Status</th><th>Actions</th></tr>
+        <tr><th>Name</th><th>Category</th><th>Asset tag</th>{% if admin %}<th>Department</th>{% endif %}<th>Condition</th><th>Status</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for item in items %}
@@ -37,15 +39,16 @@
             <td>{{ item.name }}</td>
             <td>{{ item.category }}</td>
             <td>{{ item.asset_tag }}</td>
+            {% if admin %}<td>{{ item.department_name }}</td>{% endif %}
             <td>{{ item.condition }}</td>
             <td>
               {% if item.status == "Retired" %}
                 <span class="badge-retired">Retired</span>
               {% elif item.overdue %}
-                Available (was due back from {{ item.checked_out_by }} {{ item.due_date }})
+                Available, overdue from {{ item.borrower }} since {{ item.due_date }}
                 <span class="badge-overdue">Overdue</span>
               {% elif item.checked_out_by %}
-                Checked out by {{ item.checked_out_by }}, due {{ item.due_date }}
+                Checked out to {{ item.borrower }}, due {{ item.due_date }}
               {% else %}
                 {{ item.status }}
               {% endif %}
@@ -62,7 +65,7 @@
                   {{ disabled("Return", item.return_refusal) }}
                 {% else %}
                   {{ post_button("Return", url_for("checkouts.check_in", item_id=item.id),
-                                 "Return " ~ label ~ ", checked out by " ~ item.checked_out_by ~ "?") }}
+                                 "Return " ~ label ~ "?") }}
                 {% endif %}
 
                 {% if item.edit_refusal %}
@@ -89,6 +92,8 @@
       </tbody>
     </table>
     </div>
+  {% elif chosen %}
+    <p>No equipment in {{ chosen.name }}.</p>
   {% else %}
     <p>No equipment yet.</p>
   {% endif %}

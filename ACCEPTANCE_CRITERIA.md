@@ -1,9 +1,8 @@
 [ ] A visitor who is not logged in cannot see or change any equipment or checkout.
-[ ] A user can register, log in, and log out. Passwords are stored hashed, never as plain text.
-[ ] A user sees only their own department's equipment and checkouts, never another department's.
-[ ] Adding an item with a missing name, a duplicate asset tag, or a blank category is rejected with a clear message.
+[ ] A user can log in and log out. Only an admin can create accounts. Passwords are stored hashed, never as plain text.
+[ ] A regular user sees only their own department's equipment and checkouts; an admin sees every department's.
+[ ] Adding an item with a missing name, a duplicate asset tag, or no category chosen is rejected with a clear message.
 [ ] Checking out an item marks it unavailable and records the borrower and due date.
-[ ] An item that's already checked out, or retired, cannot be checked out again.
 [ ] A retired item can be reactivated, and it becomes available again.
 [ ] Leaving the add or edit form with unsaved changes shows a warning first.
 [ ] A due date in the past is rejected at checkout.
@@ -15,9 +14,20 @@
 [ ] Only an admin can view the audit log.
 [ ] An admin can deactivate a user; a deactivated user cannot log in.
 [ ] An admin can change a user’s department.
-[ ] An admin can view and edit equipment in every department, including retired items.
+[ ] An admin can view equipment in every department, including retired items, and edit or reactivate it.
 [ ] An item that's already checked out, retired, or needs repair cannot be checked out.
 [ ] A user can change their own password after entering the current one.
 [ ] An admin can reset a user's password; the user must choose a new one at the next login.
 [ ] Category is required and chosen from a list that includes "Other"; Brand is optional and chosen from a list.
 [ ] Only an admin can add, rename, or deactivate categories and brands; an entry in use is never deleted.
+[ ] A logged-in user who opens the login or register page is taken to the equipment list.
+[ ] After logging out, the browser's Back button never shows a page with equipment data; pages are not stored by the browser.
+[ ] After logging in, pressing Back never shows a filled-in username or password.
+[ ] Log out works even from a page that was open for a long time.
+[ ] The borrower is chosen from the active accounts in the item's department; the due date can't be more than 30 days ahead.
+[ ] Only the borrower or an admin can return an item.
+[ ] While an item is checked out, only its condition can be changed, and it cannot be retired.
+[ ] After the due date, an item is flagged overdue and anyone in the department can check it out; the old checkout is recorded as ended automatically.
+[ ] Return, retire, and reactivate ask for confirmation, naming the item and asset tag.
+[ ] A user is logged out automatically after 15 minutes of inactivity.
+[ ] A temporary password from a reset stops working after 24 hours.

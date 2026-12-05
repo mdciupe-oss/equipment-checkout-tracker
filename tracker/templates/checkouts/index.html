@@ -2,35 +2,40 @@
 {% block title %}Checked out{% endblock %}
 {% block content %}
   <h1>Checked out</h1>
+  {% include "_department_filter.html" %}
+  {% set admin = g.user.role == "admin" %}
 
   {% if checkouts %}
     <table>
       <thead>
-        <tr><th>Item</th><th>Asset tag</th><th>Borrower</th><th>Due date</th><th>Checked out by</th><th></th></tr>
+        <tr><th>Item</th><th>Asset tag</th>{% if admin %}<th>Department</th>{% endif %}<th>Borrower</th><th>Due date</th><th>Checked out by</th><th></th></tr>
       </thead>
       <tbody>
         {% for c in checkouts %}
           <tr{% if c.overdue %} class="overdue"{% endif %}>
             <td>{{ c.name }}</td>
             <td>{{ c.asset_tag }}</td>
+            {% if admin %}<td>{{ c.department_name }}</td>{% endif %}
             <td>{{ c.borrower }}</td>
             <td>{{ c.due_date }}{% if c.overdue %} <span class="badge-overdue">Overdue</span>{% endif %}</td>
             <td>{{ c.checked_out_by }}</td>
             <td class="actions">
-              {% if can_return(c.checked_out_by_id) %}
+              {% if can_return(c) %}
               <form method="post" action="{{ url_for('checkouts.check_in', item_id=c.item_id) }}"
-                    data-confirm="{{ 'Return "' ~ c.name ~ '" (asset tag ' ~ c.asset_tag ~ '), checked out by ' ~ c.checked_out_by ~ '?' }}">
+                    data-confirm="{{ 'Return "' ~ c.name ~ '" (asset tag ' ~ c.asset_tag ~ ')?' }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit">Return</button>
               </form>
               {% else %}
-                <span class="hint">Only {{ c.checked_out_by }} or an admin can return this</span>
+                <span title="{{ '"' ~ c.name ~ '" is checked out to ' ~ c.borrower ~ '.' }}"><button type="button" disabled>Return</button></span>
               {% endif %}
             </td>
           </tr>
         {% endfor %}
       </tbody>
     </table>
+  {% elif chosen %}
+    <p>Nothing is checked out in {{ chosen.name }}.</p>
   {% else %}
     <p>Nothing is checked out.</p>
   {% endif %}

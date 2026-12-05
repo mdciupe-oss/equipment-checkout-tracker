@@ -3,7 +3,7 @@ import sqlite3
 from flask import Blueprint, abort, flash, g, redirect, render_template, request, url_for
 
 from . import audit, dates
-from .auth import ROLE_ADMIN, require_login_for_blueprint
+from .auth import ROLE_ADMIN, list_departments, require_login_for_blueprint
 from .db import get_db
 
 bp = Blueprint("items", __name__, url_prefix="/items")
@@ -19,23 +19,40 @@ STATUSES = [STATUS_AVAILABLE, STATUS_CHECKED_OUT, STATUS_RETIRED]
 
 # --- Access rule -----------------------------------------------------------
 
-def item_scope():
-    """THE rule for which equipment the current user may see and change.
+def is_admin():
+    return g.user["role"] == ROLE_ADMIN
 
-    Returns an SQL condition and its parameters. Every equipment query below
-    uses it, so this is the only place to change when admins are added, e.g.:
-        if g.user["role"] == ROLE_ADMIN:
-            return "1 = 1", []
+
+def item_scope():
+    """THE rule for which equipment the current user may see and change:
+    admins every department, everyone else their own.
+
+    Returns an SQL condition and its parameters. Every equipment query uses it.
     """
+    if is_admin():
+        return "1 = 1", []
     return "department_id = ?", [g.user["department_id"]]
 
 
-def can_return(checked_out_by_id):
-    """THE rule for who may return an item: whoever checked it out, or an admin.
+def chosen_department(departments):
+    """The department an admin picked in the filter (?department=<id>), or None.
 
+    Regular users only see their own department, so they get no filter.
+    """
+    wanted = request.args.get("department", "")
+    if not is_admin():
+        return None
+    return next((d for d in departments if str(d["id"]) == wanted), None)
+
+
+def can_return(checkout):
+    """THE rule for who may return an item: the borrower or an admin.
+
+    checkout needs borrower (a username). Whoever checked it out for someone
+    else can't return it, unless they are an admin.
     This comes on top of item_scope(), which decides who can reach the item.
     """
-    return g.user["role"] == ROLE_ADMIN or g.user["id"] == checked_out_by_id
+    return g.user["role"] == ROLE_ADMIN or g.user["username"] == checkout["borrower"]
 
 
 # --- Data access -----------------------------------------------------------
@@ -47,9 +64,10 @@ def _select_items(ending, ending_params=()):
     """Items the user may access, each with its open checkout (or None)."""
     condition, params = item_scope()
     rows = get_db().execute(
-        "SELECT i.*, c.id AS checkout_id, c.due_date,"
+        "SELECT i.*, d.name AS department_name, c.id AS checkout_id, c.due_date, c.borrower,"
         " c.checked_out_by AS checked_out_by_id, u.username AS checked_out_by"
         f" FROM (SELECT {ITEM_COLUMNS} FROM equipment_item WHERE {condition}) i"
+        " JOIN department d ON d.id = i.department_id"
         " LEFT JOIN checkout c ON c.item_id = i.id AND c.returned_at IS NULL"
         f" LEFT JOIN user_account u ON u.id = c.checked_out_by {ending}",
         [*params, *ending_params],
@@ -72,8 +90,10 @@ def _with_effective_status(row):
     return item
 
 
-def list_items():
-    return _select_items("ORDER BY i.name COLLATE NOCASE")
+def list_items(department_id=None):
+    """Every item the user may access, or only one department's."""
+    return _select_items("WHERE ? IS NULL OR i.department_id = ? ORDER BY i.name COLLATE NOCASE",
+                         [department_id, department_id])
 
 
 def get_item(item_id):
@@ -254,14 +274,15 @@ def return_refusal(item, checkout):
     """checkout: the open checkout, or None if the item isn't checked out."""
     if checkout is None:
         return f"\"{item['name']}\" is not checked out."
-    if not can_return(checkout["checked_out_by_id"]):
-        return (f"\"{item['name']}\" was checked out by {checkout['checked_out_by']}. "
-                "Only they or an admin can return it.")
+    if not can_return(checkout):
+        return f"\"{item['name']}\" is checked out to {checkout['borrower']}."
     return None
 
 
 def edit_refusal(item):
-    if item["status"] == STATUS_RETIRED:
+    # Admins may prepare a retired item (e.g. its condition) before it is
+    # reactivated; for everyone else retired items are read-only.
+    if item["status"] == STATUS_RETIRED and not is_admin():
         return f"\"{item['name']}\" is retired. Retired items can't be edited."
     return None
 
@@ -290,7 +311,11 @@ def list_row(item):
 
 @bp.route("/")
 def index():
-    return render_template("items/index.html", items=[list_row(i) for i in list_items()])
+    departments = list_departments()
+    chosen = chosen_department(departments)
+    rows = list_items(chosen["id"] if chosen else None)
+    return render_template("items/index.html", items=[list_row(i) for i in rows],
+                           departments=departments, chosen=chosen)
 
 
 @bp.route("/new", methods=["GET", "POST"])
@@ -352,6 +377,7 @@ def edit(item_id):
 
     return render_form(data, errors, heading="Edit item", submit_label="Save changes",
                        locked=item["status"] == STATUS_CHECKED_OUT,
+                       retired=item["status"] == STATUS_RETIRED,
                        disable_until_changed=True)
 
 
@@ -394,7 +420,7 @@ def reactivate(item_id):
     return redirect(url_for("items.index"))
 
 
-def render_form(data, errors, heading, submit_label, locked=False,
+def render_form(data, errors, heading, submit_label, locked=False, retired=False,
                 disable_until_changed=False):
     status_code = 400 if errors else 200
     return render_template(
@@ -405,5 +431,6 @@ def render_form(data, errors, heading, submit_label, locked=False,
         heading=heading,
         submit_label=submit_label,
         locked=locked,
+        retired=retired,
         disable_until_changed=disable_until_changed,
     ), status_code

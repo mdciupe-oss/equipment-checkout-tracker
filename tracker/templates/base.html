@@ -83,6 +83,7 @@
   <main>{% block content %}{% endblock %}</main>
 
   <script src="{{ url_for('static', filename='confirm.js') }}"></script>
+  <script src="{{ url_for('static', filename='clear_on_back.js') }}"></script>
   <script src="{{ url_for('static', filename='unsaved_changes.js') }}"></script>
   {% if g.user %}<script src="{{ url_for('static', filename='idle_logout.js') }}"></script>{% endif %}
 </body>

@@ -66,6 +66,12 @@ def history(app):
 ALICE_ID = "1"  # alice is the first account created in every test
 
 
+def user_id(app, username):
+    with app.app_context():
+        return str(get_db().execute(
+            "SELECT id FROM user_account WHERE username = ?", (username,)).fetchone()["id"])
+
+
 def check_out(client, item_id, borrower_id=ALICE_ID, due_date="2026-12-15", **kwargs):
     return client.post(
         f"/items/{item_id}/checkout",
@@ -133,23 +139,39 @@ def test_inactive_account_cannot_borrow(app, alice, make_user):
     page = alice.get(f"/items/{item(app)['id']}/checkout").text
     response = check_out(alice, item(app)["id"], borrower_id=str(gone_id))
 
-    assert "gone (" not in page
+    assert ">gone</option>" not in page
     assert response.status_code == 400
     assert history(app) == []
 
 
-def test_form_lists_accounts_with_yourself_preselected(app, alice, colleague):
+def borrower_options(page):
+    """[(label, selected?)] of the borrower dropdown."""
+    select = page.split('<select id="borrower_id"')[1].split("</select>")[0]
+    return [(label, bool(sel)) for sel, label in
+            re.findall(r'<option value="[^"]*"( selected)?>(.*?)</option>', select)]
+
+
+def test_form_lists_the_departments_accounts_with_yourself_preselected(app, alice, colleague, bob):
     page = colleague.get(f"/items/{item(app)['id']}/checkout").text
 
-    assert ">alice (Library)</option>" in page
-    assert page.count(" selected>") == 1
-    assert " selected>carol (Library)</option>" in page
+    # bob is in Facilities, so he can't borrow a Library item
+    assert borrower_options(page) == [
+        ("Choose a borrower", False), ("alice", False), ("carol", True)]
+
+
+def test_borrower_from_another_department_is_rejected(app, alice, bob):
+    response = check_out(alice, item(app)["id"], borrower_id=user_id(app, "bob"))
+
+    assert response.status_code == 400
+    assert b"Choose a borrower from the list." in response.data
+    assert item(app)["status"] == "Available"
+    assert history(app) == []
 
 
 def test_rejected_form_keeps_the_chosen_borrower(app, alice, colleague):
     response = check_out(colleague, item(app)["id"], borrower_id=ALICE_ID, due_date="")
 
-    assert " selected>alice (Library)</option>" in response.text
+    assert ("alice", True) in borrower_options(response.text)
 
 
 def test_past_due_date_is_rejected(app, alice):
@@ -325,9 +347,9 @@ def test_return_requires_post(app, alice):
     assert item(app)["status"] == "Checked out"
 
 
-def test_past_checkouts_are_never_overwritten(app, alice, make_user):
+def test_past_checkouts_are_never_overwritten(app, alice, admin, make_user):
     item_id = item(app)["id"]
-    pat_id = make_user("pat", PASSWORD)
+    pat_id = make_user("pat", PASSWORD)  # in Library, like the item
     check_out(alice, item_id)
     give_back(alice, item_id)
     # A recognisable old return time, so overwriting it would be noticed.
@@ -340,14 +362,14 @@ def test_past_checkouts_are_never_overwritten(app, alice, make_user):
     check_out(alice, item_id, borrower_id=str(pat_id))
     assert history(app)[0] == first  # untouched by a new checkout
 
-    give_back(alice, item_id)
+    give_back(admin, item_id)  # pat's checkout: alice may no longer return it
     records = history(app)
     assert records[0] == first  # untouched by a new return
     assert [r["borrower"] for r in records] == ["alice", "pat"]
     assert records[1]["returned_at"] is not None
 
 
-# --- Who may return: whoever checked the item out, or an admin --------------
+# --- Who may return: the borrower, whoever checked it out, or an admin ------
 
 @pytest.fixture
 def colleague(app, make_user):
@@ -377,7 +399,7 @@ def test_colleague_cannot_return_someone_elses_checkout(app, alice, colleague):
 
     response = give_back(colleague, before[0]["id"], follow_redirects=True)
 
-    assert b"was checked out by alice. Only they or an admin can return it." in response.data
+    assert b"is checked out to alice." in response.data
     assert (item(app), history(app)) == before
 
 
@@ -394,7 +416,7 @@ def test_earlier_user_cannot_return_a_newer_checkout(app, alice, colleague):
     item_id = item(app)["id"]
     check_out(alice, item_id)
     give_back(alice, item_id)
-    check_out(colleague, item_id)
+    check_out(colleague, item_id, borrower_id=user_id(app, "carol"))
     before = item(app), history(app)
 
     give_back(alice, item_id)  # Alice had it before, but Carol has it now
@@ -402,6 +424,32 @@ def test_earlier_user_cannot_return_a_newer_checkout(app, alice, colleague):
 
     give_back(colleague, item_id)
     assert item(app)["status"] == "Available"
+
+
+@pytest.mark.parametrize("who_checked_out", ["colleague", "admin"])
+def test_borrower_can_return_what_someone_else_checked_out_for_them(
+        app, alice, colleague, admin, who_checked_out):
+    check_out({"colleague": colleague, "admin": admin}[who_checked_out], item(app)["id"])
+
+    for path in ("/items/", "/checkouts/"):
+        assert buttons(alice.get(path).text)["Return"] is None
+    give_back(alice, item(app)["id"])
+
+    assert item(app)["status"] == "Available"
+    assert history(app)[0]["returned_at"] is not None
+
+
+def test_who_checked_out_for_someone_else_cannot_return_it(app, alice, colleague):
+    check_out(colleague, item(app)["id"])  # carol for alice
+    before = item(app), history(app)
+    reason = "&#34;Library Laptop&#34; is checked out to alice."
+
+    for path in ("/items/", "/checkouts/"):
+        assert buttons(colleague.get(path).text)["Return"] == reason
+    response = give_back(colleague, item(app)["id"], follow_redirects=True)
+
+    assert reason in response.text
+    assert (item(app), history(app)) == before
 
 
 def test_return_does_not_close_a_checkout_made_meanwhile(app, alice, colleague, monkeypatch):
@@ -446,8 +494,8 @@ def test_return_asks_for_confirmation_naming_the_item(app, alice, admin, path):
 
     for client in (alice, admin):
         assert "confirm.js" in client.get(path).text
-        assert ('data-confirm="Return &#34;Library Laptop&#34; (asset tag LIB-001),'
-                ' checked out by alice?"') in action_form(client, path, item(app)["id"], "return")
+        assert ('data-confirm="Return &#34;Library Laptop&#34; (asset tag LIB-001)?"'
+                in action_form(client, path, item(app)["id"], "return"))
 
 
 @pytest.mark.parametrize("condition, outcome", [
@@ -640,7 +688,7 @@ def test_every_row_has_the_same_buttons_with_the_right_ones_greyed_out(app, alic
     assert enabled(page) == {"Return", "Edit"}
     page = colleague.get("/items/").text
     assert enabled(page) == {"Edit"}
-    assert "Only they or an admin can return it." in buttons(page)["Return"]
+    assert buttons(page)["Return"] == "&#34;Library Laptop&#34; is checked out to alice."
 
     give_back(alice, item_id)
     alice.post(f"/items/{item_id}/retire")
@@ -652,7 +700,8 @@ def test_every_row_has_the_same_buttons_with_the_right_ones_greyed_out(app, alic
 def test_list_shows_who_has_it_due_date_and_overdue(app, alice, set_today):
     check_out(alice, item(app)["id"])
     page = " ".join(alice.get("/items/").text.split())
-    assert "Checked out by alice, due 2026-12-15" in page
+    assert "Checked out to alice, due 2026-12-15" in page
+    assert "(by " not in page  # she checked it out herself
     assert OVERDUE_BADGE.decode() not in page
 
     set_today(date(2026, 12, 16))
@@ -721,6 +770,16 @@ def test_overview_lists_checked_out_items_only(app, alice, make_user):
     for text in (b"Library Laptop", b"LIB-001", b"<td>pat</td>", b"2026-12-15", b"<td>alice</td>"):
         assert text in page
     assert b"Shelf Scanner" not in page
+
+
+def test_overview_greys_out_return_for_someone_elses_checkout(app, alice, colleague, admin):
+    check_out(alice, item(app)["id"])
+
+    assert buttons(colleague.get("/checkouts/").text) == {
+        "Return": "&#34;Library Laptop&#34; is checked out to alice."}
+    for client in (alice, admin):
+        assert buttons(client.get("/checkouts/").text) == {"Return": None}
+    assert "or an admin" not in colleague.get("/checkouts/").text
 
 
 def test_returned_item_leaves_overview(app, alice):
@@ -825,7 +884,8 @@ def test_same_person_can_check_out_their_overdue_item_again(app, alice, overdue_
 
 
 def test_previous_person_cannot_return_the_new_checkout(app, alice, colleague, overdue_item):
-    check_out(colleague, overdue_item["id"], due_date="2026-12-20")
+    check_out(colleague, overdue_item["id"], borrower_id=user_id(app, "carol"),
+              due_date="2026-12-20")
     before = item(app), history(app)
 
     give_back(alice, overdue_item["id"])
@@ -849,7 +909,8 @@ def test_normal_return_is_not_marked_automatic(app, alice):
     assert history(app)[0]["ended_automatically"] == 0
 
 
-def test_colleague_still_cannot_return_an_overdue_item(app, colleague, overdue_item):
+def test_colleague_still_cannot_return_an_overdue_item(app, alice, colleague, overdue_item):
+    # alice first, so she is account 1 and the borrower in overdue_item
     before = history(app)
 
     give_back(colleague, overdue_item["id"])
@@ -857,9 +918,26 @@ def test_colleague_still_cannot_return_an_overdue_item(app, colleague, overdue_i
     assert (item(app), history(app)) == (overdue_item, before)
 
 
+def test_list_shows_only_the_borrower_when_checked_out_for_someone_else(app, alice, colleague):
+    check_out(colleague, item(app)["id"])  # carol checks out for alice
+
+    for client in (alice, colleague):
+        page = " ".join(client.get("/items/").text.split())
+        assert "Checked out to alice, due 2026-12-15" in page
+        assert "(by " not in page  # who did it is in the audit log
+
+
+def test_overdue_item_names_who_has_it(app, alice, colleague, set_today):
+    check_out(colleague, item(app)["id"], due_date="2026-12-15")  # for alice
+    set_today(date(2026, 12, 16))
+
+    page = " ".join(colleague.get("/items/").text.split())
+    assert "Available, overdue from alice since 2026-12-15" in page
+
+
 def test_list_shows_overdue_item_as_available(app, alice, colleague, overdue_item):
     page = " ".join(colleague.get("/items/").text.split())
-    assert "Available (was due back from alice 2026-12-15)" in page
+    assert "Available, overdue from alice since 2026-12-15" in page
     assert OVERDUE_BADGE.decode() in page
     assert enabled(page) == {"Check out", "Edit", "Retire"}
     assert enabled(alice.get("/items/").text) == {"Check out", "Return", "Edit", "Retire"}
@@ -954,7 +1032,7 @@ def test_taking_other_departments_overdue_item_is_not_found(app, bob, overdue_it
 
 def test_overview_shows_only_own_department(app, alice, bob):
     check_out(alice, item(app, "LIB-001")["id"])
-    check_out(bob, item(app, "FAC-001")["id"])
+    check_out(bob, item(app, "FAC-001")["id"], borrower_id=user_id(app, "bob"))
 
     alice_page = alice.get("/checkouts/").data
     bob_page = bob.get("/checkouts/").data

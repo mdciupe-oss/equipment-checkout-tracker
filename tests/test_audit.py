@@ -2,6 +2,7 @@
 
 Alice and Carol work in Library, Bob in Facilities. Dana is an admin in Library.
 """
+import re
 import sqlite3
 from datetime import date, datetime
 
@@ -141,9 +142,44 @@ def test_checkout_and_return_are_recorded(app, alice, carol, dana):
     dana.post("/items/1/return")
 
     assert brief(app)[1:] == [
-        ("carol", "Check out", "LIB-001", "borrower: alice; due date: 2026-12-15"),
-        ("dana", "Return", "LIB-001", "borrower: alice; checked out by: carol"),
+        ("carol", "Check out", "LIB-001", "done by carol, for alice; due date: 2026-12-15"),
+        ("dana", "Return", "LIB-001", "done by admin (dana), for alice; checked out by: carol"),
     ]
+
+
+def test_checkout_and_return_for_yourself_are_short(app, alice):
+    add(alice)
+    check_out(alice)  # borrower: alice herself
+    alice.post("/items/1/return")
+
+    assert [e[3] for e in brief(app)[1:]] == [
+        "for alice; due date: 2026-12-15",
+        "for alice; checked out by: alice",
+    ]
+
+
+def test_admin_checking_out_for_someone_says_so(app, alice, dana):
+    add(alice)
+    check_out(dana)  # borrower: alice
+
+    assert brief(app)[1] == ("dana", "Check out", "LIB-001",
+                             "done by admin (dana), for alice; due date: 2026-12-15")
+
+
+def test_refused_return_records_nothing(app, alice, carol):
+    add(alice)
+    check_out(carol)  # carol checks out for alice, so only alice or an admin may return it
+    carol.post("/items/1/return")
+
+    assert [e[1] for e in brief(app)] == ["Add", "Check out"]
+
+
+def test_borrower_returning_what_someone_else_checked_out_for_them(app, alice, carol):
+    add(alice)
+    check_out(carol)  # carol checks out for alice
+    alice.post("/items/1/return")
+
+    assert brief(app)[2] == ("alice", "Return", "LIB-001", "for alice; checked out by: carol")
 
 
 ENDED = "borrower: alice; due date: 2026-12-15; checked out by: alice"
@@ -157,7 +193,7 @@ def test_taking_an_overdue_item_records_both_steps(app, alice, carol, set_today)
 
     assert brief(app)[2:] == [
         ("carol", "Checkout ended automatically", "LIB-001", ENDED),
-        ("carol", "Check out", "LIB-001", "borrower: alice; due date: 2026-12-20"),
+        ("carol", "Check out", "LIB-001", "done by carol, for alice; due date: 2026-12-20"),
     ]
 
 
@@ -355,13 +391,31 @@ def test_admin_sees_all_departments(alice, dana, person):
 
 # --- The page ---------------------------------------------------------------------
 
-def rows(client, query=""):
-    """The asset tags shown, in order."""
+def table(client, query=""):
+    """The table as a list of {column heading: cell text}, top row first."""
     page = client.get("/audit/" + query).text
     if "<tbody>" not in page:
         return []
-    cells = [r.split("<td>") for r in page.split("<tbody>")[1].split("</tbody>")[0].split("<tr>")[1:]]
-    return [c[4].split("</td>")[0] for c in cells]
+    headings = re.findall(r"<th>(.*?)</th>", page.split("<tbody>")[0].split("<thead>")[1])
+    body = page.split("<tbody>")[1].split("</tbody>")[0]
+    return [dict(zip(headings, [re.sub(r"<[^>]+>", "", cell).strip()
+                                for cell in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]))
+            for row in body.split("<tr>")[1:]]
+
+
+def rows(client, query=""):
+    """The asset tags shown, in order."""
+    return [row["Asset tag"] for row in table(client, query)]
+
+
+def test_columns_are_when_action_item_tag_user_department_details(alice, dana):
+    add(alice)
+
+    [row] = table(dana)
+
+    assert list(row) == ["When", "Action", "Item", "Asset tag", "User", "Department", "Details"]
+    assert list(row.values())[1:] == ["Add", "Laptop", "LIB-001", "alice", "Library",
+                                      "category: Computer; condition: Good"]
 
 
 def test_empty_log(dana):

@@ -81,6 +81,15 @@ def test_cancel_is_a_button_on_every_form(client, path):
     assert b'<a class="button" href="/items/">Cancel</a>' in client.get(path).data
 
 
+def test_confirm_window_is_loaded_before_the_unsaved_changes_script(client):
+    """unsaved_changes.js asks with window.askToConfirm from confirm.js."""
+    add_item(client)
+    page = client.get("/items/1/edit").text
+
+    assert page.index("confirm.js") < page.index("unsaved_changes.js")
+    assert "askToConfirm" in client.get("/static/confirm.js").text
+
+
 def test_unsaved_changes_script_is_served(client):
     response = client.get("/static/unsaved_changes.js")
 

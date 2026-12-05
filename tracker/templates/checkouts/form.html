@@ -11,11 +11,15 @@
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="borrower_id">Borrower</label>
+    {# Only the item's department can borrow it. An admin from elsewhere is
+       not in the list, so nobody is preselected and they must choose. #}
     <select id="borrower_id" name="borrower_id" required>
+      <option value="">Choose a borrower</option>
       {% for u in users %}
-        <option value="{{ u.id }}"{% if u.id|string == data.borrower_id %} selected{% endif %}>{{ u.username }} ({{ u.department_name }})</option>
+        <option value="{{ u.id }}"{% if u.id|string == data.borrower_id %} selected{% endif %}>{{ u.username }}</option>
       {% endfor %}
     </select>
+    {% if not users %}<p class="hint">This department has no active accounts to borrow it.</p>{% endif %}
     {% if errors.borrower_id %}<p class="error">{{ errors.borrower_id }}</p>{% endif %}
 
     <label for="due_date">Due date <small>(up to {{ max_days }} days from today)</small></label>

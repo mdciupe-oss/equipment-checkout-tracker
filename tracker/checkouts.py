@@ -5,11 +5,11 @@ from flask import (
 )
 
 from . import audit, dates
-from .auth import list_active_users, require_login_for_blueprint
+from .auth import list_active_users, list_departments, require_login_for_blueprint
 from .db import get_db
 from .items import (
     STATUS_AVAILABLE, STATUS_CHECKED_OUT, can_return, change_status,
-    checkout_refusal, get_item_or_404, item_scope, release_if_overdue, return_refusal,
+    checkout_refusal, chosen_department, get_item_or_404, item_scope, release_if_overdue, return_refusal,
 )
 
 bp = Blueprint("checkouts", __name__)
@@ -18,20 +18,23 @@ require_login_for_blueprint(bp)
 
 # --- Data access -----------------------------------------------------------
 
-def list_open_checkouts():
-    """Open checkouts of the items this user may access, earliest due first."""
+def list_open_checkouts(department_id=None):
+    """Open checkouts of the items this user may access, earliest due first;
+    or only those of one department."""
     scope, params = item_scope()
     return get_db().execute(
         "SELECT c.item_id, c.borrower, c.due_date,"
-        " i.name, i.asset_tag, u.username AS checked_out_by,"
+        " i.name, i.asset_tag, d.name AS department_name, u.username AS checked_out_by,"
         " c.checked_out_by AS checked_out_by_id"
         " FROM checkout c"
         " JOIN equipment_item i ON i.id = c.item_id"
+        " JOIN department d ON d.id = i.department_id"
         " JOIN user_account u ON u.id = c.checked_out_by"
         " WHERE c.returned_at IS NULL"
         f" AND c.item_id IN (SELECT id FROM equipment_item WHERE {scope})"
+        " AND (? IS NULL OR i.department_id = ?)"
         " ORDER BY c.due_date, i.name COLLATE NOCASE",
-        params,
+        [*params, department_id, department_id],
     ).fetchall()
 
 
@@ -49,14 +52,15 @@ def check_out_item(item_id, borrower, due_date):
             " VALUES (?, ?, ?, ?)",
             (item_id, borrower, due_date.isoformat(), g.user["id"]),
         )
-        audit.record(audit.CHECK_OUT, item_id, borrower=borrower, due_date=due_date.isoformat())
+        audit.record(audit.CHECK_OUT, item_id, audit.for_whom(borrower, borrower),
+                     due_date=due_date.isoformat())
     return True
 
 
 def get_open_checkout(item_id):
     """The item's current checkout, or None. Check access to the item first."""
     return get_db().execute(
-        "SELECT c.id, c.checked_out_by AS checked_out_by_id,"
+        "SELECT c.id, c.borrower, c.checked_out_by AS checked_out_by_id,"
         " u.username AS checked_out_by"
         " FROM checkout c JOIN user_account u ON u.id = c.checked_out_by"
         " WHERE c.item_id = ? AND c.returned_at IS NULL",
@@ -82,7 +86,10 @@ def return_item(item_id, checkout_id):
         if not closed or not change_status(item_id, STATUS_CHECKED_OUT, STATUS_AVAILABLE):
             db.rollback()
             return False
-        audit.record(audit.RETURN, item_id, **dict(closed[0]))
+        checkout = closed[0]
+        audit.record(audit.RETURN, item_id,
+                     audit.for_whom(checkout["borrower"], checkout["borrower"]),
+                     checked_out_by=checkout["checked_out_by"])
     return True
 
 
@@ -95,7 +102,7 @@ def latest_due_date():
 def validate_checkout(data, users):
     """Return ({field: error message}, borrower or None, due date or None).
 
-    The borrower must be one of users, the active accounts.
+    The borrower must be one of users, the active accounts of the item's department.
     """
     errors = {}
     due_date = None
@@ -120,11 +127,14 @@ def validate_checkout(data, users):
 
 @bp.route("/checkouts/")
 def index():
+    departments = list_departments()
+    chosen = chosen_department(departments)
     checkouts = [
         {**dict(row), "overdue": dates.is_overdue(row["due_date"])}
-        for row in list_open_checkouts()
+        for row in list_open_checkouts(chosen["id"] if chosen else None)
     ]
-    return render_template("checkouts/index.html", checkouts=checkouts, can_return=can_return)
+    return render_template("checkouts/index.html", checkouts=checkouts, can_return=can_return,
+                           departments=departments, chosen=chosen)
 
 
 @bp.route("/items/<int:item_id>/checkout", methods=["GET", "POST"])
@@ -135,7 +145,7 @@ def check_out(item_id):
         flash(refusal)
         return redirect(url_for("items.index"))
 
-    users = list_active_users()
+    users = list_active_users(item["department_id"])  # borrowers: the item's department
     data = {"borrower_id": str(g.user["id"]), "due_date": ""}
     errors = {}
 

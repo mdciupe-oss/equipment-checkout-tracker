@@ -1,0 +1,14 @@
+{# Admins only: show one department or all. Needs departments and chosen. #}
+{% if g.user.role == "admin" %}
+  <form method="get" class="filters">
+    <label>Department
+      <select name="department">
+        <option value="">All departments</option>
+        {% for d in departments %}
+          <option value="{{ d.id }}"{% if chosen and chosen.id == d.id %} selected{% endif %}>{{ d.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="actions"><button type="submit">Show</button></div>
+  </form>
+{% endif %}

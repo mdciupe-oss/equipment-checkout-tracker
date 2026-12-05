@@ -47,11 +47,12 @@ def get_user(user_id):
     ).fetchone()
 
 
-def list_active_users():
+def list_active_users(department_id):
+    """The active accounts of one department: who may borrow its items."""
     return get_db().execute(
-        "SELECT u.id, u.username, d.name AS department_name"
-        " FROM user_account u JOIN department d ON d.id = u.department_id"
-        " WHERE u.is_active = 1 ORDER BY u.username COLLATE NOCASE"
+        "SELECT id, username FROM user_account"
+        " WHERE is_active = 1 AND department_id = ? ORDER BY username COLLATE NOCASE",
+        (department_id,),
     ).fetchall()
 
 
@@ -345,6 +346,17 @@ def change_password():
         "auth/password.html", errors=errors, min_length=MIN_PASSWORD_LENGTH,
         required=bool(g.user["must_change_password"]),
     ), (400 if errors else 200)
+
+
+@bp.after_app_request
+def dont_store_pages(response):
+    """Browsers must not keep copies of pages, so Back always shows the page
+    as it is now: no filled-in password forms, no "Log in" while logged in,
+    and no equipment data after logging out on a shared computer.
+    Scripts and styles may still be stored."""
+    if response.mimetype == "text/html":
+        response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @bp.route("/ping")

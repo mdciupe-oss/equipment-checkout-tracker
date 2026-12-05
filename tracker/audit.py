@@ -26,8 +26,21 @@ PAGE_SIZE = 50
 
 # --- Recording -------------------------------------------------------------
 
-def _details(details):
-    return "; ".join(f"{key.replace('_', ' ')}: {value}" for key, value in details.items())
+def _details(details, summary=None):
+    parts = [summary] if summary else []
+    parts += [f"{key.replace('_', ' ')}: {value}" for key, value in details.items()]
+    return "; ".join(parts)
+
+
+def for_whom(person, usually_done_by):
+    """"for alice", or "done by admin (dana), for alice" when the current user
+    acts in place of usually_done_by (the borrower, both when checking out
+    and when returning)."""
+    me = g.user["username"]
+    if me == usually_done_by:
+        return f"for {person}"
+    who = f"admin ({me})" if g.user["role"] == "admin" else me
+    return f"done by {who}, for {person}"
 
 
 def _actor():
@@ -37,11 +50,12 @@ def _actor():
     return (user["id"], user["username"]) if user else (None, COMMAND_LINE)
 
 
-def record(action, item_id, **details):
+def record(action, item_id, summary=None, **details):
     """Add an entry about an item. The caller commits.
 
     Call it in the same transaction as the change itself, so that neither can
-    be saved without the other. Details are shown in the order given.
+    be saved without the other. The summary, if any, comes first in the
+    details, then the rest in the order given.
     """
     get_db().execute(
         "INSERT INTO audit_log (user_id, username, action, item_id,"
@@ -49,7 +63,7 @@ def record(action, item_id, **details):
         " SELECT ?, ?, ?, i.id, i.name, i.asset_tag, d.name, ?"
         " FROM equipment_item i JOIN department d ON d.id = i.department_id"
         " WHERE i.id = ?",
-        (*_actor(), action, _details(details), item_id),
+        (*_actor(), action, _details(details, summary), item_id),
     )
 
 

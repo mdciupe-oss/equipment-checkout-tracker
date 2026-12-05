@@ -1,7 +1,10 @@
-// Ask before sending a form, in a window in the middle of the page.
-// Usage: <form data-confirm="Question?"> ; the button that was clicked gives
-// the confirm button its label. (Browsers decide where window.confirm() shows
-// up, so it is only used where <dialog> isn't supported.)
+// A question in a window in the middle of the page, instead of the browser's
+// own pop-up (browsers decide where window.confirm() shows up, so it is only
+// used where <dialog> isn't supported).
+//
+// - Forms: <form data-confirm="Question?"> asks before sending; the button
+//   that was clicked gives the confirm button its label.
+// - Scripts: window.askToConfirm(question, okLabel, cancelLabel, onConfirm).
 (function () {
   var dialog = document.createElement("dialog");
   dialog.className = "confirm";
@@ -12,7 +15,6 @@
   actions.className = "actions";
   var cancel = document.createElement("button");
   cancel.type = "button";
-  cancel.textContent = "Cancel";
   cancel.autofocus = true; // so a stray Enter doesn't confirm
   var ok = document.createElement("button");
   ok.type = "button";
@@ -20,36 +22,46 @@
   dialog.append(question, actions);
   document.body.appendChild(dialog);
 
-  var pending = null; // the form waiting for an answer
+  var onConfirm = null; // what to do if the answer is yes
 
   cancel.addEventListener("click", function () {
     dialog.close();
   });
   // Also runs when the window is closed with Esc.
   dialog.addEventListener("close", function () {
-    pending = null;
+    onConfirm = null;
   });
   ok.addEventListener("click", function () {
-    var form = pending;
+    var action = onConfirm;
+    onConfirm = null;
     dialog.close();
-    if (form) {
-      pending = null;
-      form.submit(); // doesn't ask again: submit() triggers no submit event
-    }
+    if (action) action();
   });
+
+  window.askToConfirm = function (text, okLabel, cancelLabel, action) {
+    if (!dialog.showModal) {
+      if (window.confirm(text)) action();
+      return;
+    }
+    onConfirm = action;
+    // textContent: an item name in the question can never run as code.
+    question.textContent = text;
+    ok.textContent = okLabel;
+    cancel.textContent = cancelLabel;
+    dialog.showModal();
+  };
 
   document.querySelectorAll("form[data-confirm]").forEach(function (form) {
     form.addEventListener("submit", function (event) {
-      if (!dialog.showModal) {
-        if (!window.confirm(form.dataset.confirm)) event.preventDefault();
-        return;
-      }
       event.preventDefault();
-      pending = form;
-      // textContent: an item name in the question can never run as code.
-      question.textContent = form.dataset.confirm;
-      ok.textContent = event.submitter ? event.submitter.textContent : "OK";
-      dialog.showModal();
+      window.askToConfirm(
+        form.dataset.confirm,
+        event.submitter ? event.submitter.textContent : "OK",
+        "Cancel",
+        function () {
+          form.submit(); // doesn't ask again: submit() triggers no submit event
+        }
+      );
     });
   });
 })();

@@ -77,6 +77,45 @@ def test_form_starts_in_the_username_field(client, path):
     assert " autofocus" in username_field
 
 
+@pytest.mark.parametrize("path", ["/auth/login", "/auth/register"])
+def test_password_pages_are_not_stored_by_the_browser(client, path):
+    for response in (client.get(path), client.post(path, data={"username": "x", "password": "y"})):
+        assert response.headers["Cache-Control"] == "no-store"
+        assert "data-clear-on-back" in response.text
+        assert "clear_on_back.js" in response.text
+
+
+def test_change_password_page_is_not_stored_by_the_browser(logged_in):
+    response = logged_in.get("/auth/password")
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "data-clear-on-back" in response.text
+
+
+@pytest.mark.parametrize("path", ["/", "/items/", "/checkouts/", "/items/new"])
+def test_no_page_is_stored_by_the_browser(logged_in, path):
+    """So Back after logging in or out shows the page as it is now."""
+    assert logged_in.get(path).headers["Cache-Control"] == "no-store"
+
+
+def test_logged_out_pages_are_not_stored_either(client):
+    assert client.get("/").headers["Cache-Control"] == "no-store"
+
+
+def test_scripts_and_styles_can_be_stored(client):
+    assert "no-store" not in client.get("/static/confirm.js").headers.get("Cache-Control", "")
+
+
+def test_back_to_equipment_after_logging_out_shows_login(logged_in):
+    """What Back does once pages aren't stored: it asks for them again."""
+    logged_in.post("/auth/logout")
+    assert logged_in.get("/items/").headers["Location"].startswith("/auth/login")
+
+
+def test_back_to_login_page_after_logging_in_leads_to_equipment(logged_in):
+    """What Back does once the page isn't stored: it asks for it again."""
+    assert logged_in.get("/auth/login").headers["Location"] == "/items/"
+
+
 def test_home_page_is_public(client):
     response = client.get("/")
 
