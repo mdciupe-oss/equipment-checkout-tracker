@@ -2,13 +2,19 @@
 
 Switched on only by the TRACKER_DEMO=1 environment variable (the Replit
 start command sets it), so a real database is never seeded by accident.
-When the database has no accounts yet, it is filled with two departments,
-sample equipment, a few checkouts (one overdue) and a history in the audit
-log. The two demo logins are shown on the login page. In demo mode their
-passwords can't be changed or reset and they can't be deactivated, so no
-visitor can lock out the next one.
+
+On every start, a database that demo mode made itself (it carries a marker
+table) is replaced with fresh demo data, so the dates never go stale. An
+empty database is filled. Any other database is left exactly as it is.
+
+The demo data: two departments, sample equipment, a few checkouts (one
+overdue) and a history in the audit log. The two demo logins are shown on
+the login page. In demo mode their passwords can't be changed or reset and
+they can't be deactivated, so no visitor can lock out the next one.
 """
+import os
 import secrets
+import sqlite3
 from datetime import timedelta
 
 from flask import current_app
@@ -24,7 +30,10 @@ DEMO_USER = "demo-user"
 DEMO_ADMIN = "demo-admin"
 DEMO_PASSWORDS = {DEMO_USER: "demo-user-pass", DEMO_ADMIN: "demo-admin-pass"}
 
-PROTECTED_MESSAGE = "This is a shared demo login: its password and status can't be changed."
+# Created with the demo data: only a database that has it is ever replaced.
+MARKER_TABLE = "demo_data"
+
+PROTECTED_MESSAGE ="This is a shared demo login: its password and status can't be changed."
 
 DEPARTMENTS = ["Library", "Physics"]
 
@@ -77,6 +86,32 @@ def is_protected(user):
     return is_on() and user["username"] in DEMO_PASSWORDS
 
 
+def made_by_demo(path):
+    """True if the database file exists and demo mode filled it."""
+    if not os.path.exists(path):
+        return False
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                            (MARKER_TABLE,)).fetchone() is not None
+    finally:
+        conn.close()
+
+
+def remove_old_demo_data(app):
+    """Before the app opens the database: delete it if demo mode made it,
+    so it is filled again with fresh dates. Any other database is kept."""
+    path = app.config["DATABASE"]
+    if not made_by_demo(path):
+        return False
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        try:
+            os.remove(path + suffix)
+        except FileNotFoundError:
+            pass
+    return True
+
+
 def seed_if_empty(app):
     """Fill a database that has no accounts yet. Does nothing otherwise."""
     with app.app_context():
@@ -85,9 +120,12 @@ def seed_if_empty(app):
             # Locked, so two starting processes can't both seed.
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM user_account").fetchone():
+                app.logger.warning(
+                    "Demo mode is on, but this database was not made by demo mode."
+                    " It was left unchanged.")
                 return False
             _seed(db)
-        app.logger.warning("Demo mode: the empty database was filled with demo data.")
+        app.logger.warning("Demo mode: the database was filled with fresh demo data.")
         return True
 
 
@@ -126,6 +164,9 @@ def _log(when, actor, action, item_id=None, account_id=None, list_entry=None,
 
 
 def _seed(db):
+    db.execute(f"CREATE TABLE {MARKER_TABLE} (filled_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)")
+    db.execute(f"INSERT INTO {MARKER_TABLE} DEFAULT VALUES")
+
     # Only the demo's two departments (a new database starts with three).
     db.execute("DELETE FROM department WHERE name NOT IN (?, ?)", DEPARTMENTS)
     for name in DEPARTMENTS:

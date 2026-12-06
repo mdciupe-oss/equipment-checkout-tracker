@@ -101,14 +101,92 @@ def test_a_database_with_accounts_is_never_filled(tmp_path, monkeypatch):
     assert value(app, "SELECT COUNT(*) FROM department") == 3
 
 
-def test_restarting_does_not_add_the_data_twice(demo_app, tmp_path):
-    before = {table: value(demo_app, f"SELECT COUNT(*) FROM {table}")
-              for table in ("user_account", "equipment_item", "checkout", "audit_log",
-                            "category", "brand", "department")}
+TABLES = ("user_account", "equipment_item", "checkout", "audit_log",
+          "category", "brand", "department")
+
+
+def counts(app):
+    return {table: value(app, f"SELECT COUNT(*) FROM {table}") for table in TABLES}
+
+
+def change_things(app):
+    """What visitors might do: deactivate someone, add an item, return one."""
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE user_account SET is_active = 0 WHERE username = 'sam'")
+        db.execute("INSERT INTO equipment_item (name, category, asset_tag, department_id)"
+                   " VALUES ('Added by a visitor', 'Other', 'VISIT-1',"
+                   " (SELECT id FROM department WHERE name = 'Library'))")
+        db.execute("UPDATE checkout SET returned_at = CURRENT_TIMESTAMP")
+        db.commit()
+
+
+def test_restarting_replaces_demo_data_with_fresh_data(demo_app, tmp_path):
+    before = counts(demo_app)
+    change_things(demo_app)
 
     again = make_app(tmp_path)
 
-    assert {table: value(again, f"SELECT COUNT(*) FROM {table}") for table in before} == before
+    assert counts(again) == before  # nothing added twice
+    assert value(again, "SELECT is_active FROM user_account WHERE username = 'sam'") == 1
+    assert value(again, "SELECT COUNT(*) FROM equipment_item WHERE asset_tag = 'VISIT-1'") == 0
+    assert value(again, "SELECT COUNT(*) FROM checkout WHERE returned_at IS NULL") \
+        == len(demo.CHECKOUTS)
+
+
+def test_restarting_moves_the_dates_to_the_new_day(tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACKER_DEMO", "1")
+    two_weeks_ago = dates.today() - timedelta(days=14)
+    monkeypatch.setattr(dates, "today", lambda: two_weeks_ago)
+    make_app(tmp_path)
+    monkeypatch.undo()  # back to the real date, and demo mode off...
+    monkeypatch.setenv("TRACKER_DEMO", "1")  # ...so switch it on again
+
+    app = make_app(tmp_path)
+
+    today = dates.today().isoformat()
+    assert value(app, "SELECT COUNT(*) FROM checkout WHERE due_date < ?", (today,)) == 1
+    assert value(app, "SELECT MIN(happened_at) FROM audit_log") \
+        >= (dates.today() - timedelta(days=30)).isoformat()
+
+
+def test_without_demo_mode_demo_data_is_kept(demo_app, tmp_path, monkeypatch):
+    change_things(demo_app)
+    monkeypatch.delenv("TRACKER_DEMO")
+
+    app = make_app(tmp_path)
+
+    assert value(app, "SELECT is_active FROM user_account WHERE username = 'sam'") == 0
+    assert value(app, "SELECT COUNT(*) FROM equipment_item WHERE asset_tag = 'VISIT-1'") == 1
+
+
+def test_a_real_database_is_never_replaced(tmp_path, monkeypatch):
+    app = make_app(tmp_path)  # not in demo mode: a real database
+    with app.app_context():
+        db = get_db()
+        db.execute("INSERT INTO user_account (username, password_hash, department_id)"
+                   " VALUES ('real-person', 'x', 1)")
+        db.execute("INSERT INTO equipment_item (name, category, asset_tag, department_id)"
+                   " VALUES ('Real laptop', 'Other', 'REAL-1', 1)")
+        db.commit()
+    before = (tmp_path / "demo.sqlite").read_bytes()
+    monkeypatch.setenv("TRACKER_DEMO", "1")
+
+    for _ in range(2):
+        make_app(tmp_path)
+
+    assert (tmp_path / "demo.sqlite").read_bytes() == before
+    assert not demo.made_by_demo(str(tmp_path / "demo.sqlite"))
+
+
+def test_demo_data_carries_the_marker(demo_app, tmp_path):
+    assert demo.made_by_demo(str(tmp_path / "demo.sqlite"))
+
+
+def test_an_empty_database_without_accounts_has_no_marker_until_filled(tmp_path):
+    make_app(tmp_path)  # not in demo mode
+
+    assert not demo.made_by_demo(str(tmp_path / "demo.sqlite"))
 
 
 # --- The sample data makes sense ---------------------------------------------

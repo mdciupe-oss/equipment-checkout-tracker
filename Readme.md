@@ -8,7 +8,7 @@ Built with Python, Flask, SQLite and pytest.
 
 ## Try the demo
 
-**Demo link:** _(Replit link to be added)_
+**Demo link:** https://equipment-checkout-tracker.replit.app
 
 The demo has two departments with sample equipment, a few checkouts (one of them overdue) and a
 history in the audit log. Log in as either:
@@ -20,7 +20,7 @@ history in the audit log. Log in as either:
 
 These passwords are for the demo only. Everyone shares these two accounts, so their passwords
 can't be changed or reset and they can't be deactivated. Everything else works as described below.
-The demo data is reset from time to time.
+The demo starts again with fresh data, dated from that day, whenever the app restarts.
 
 ## Features
 
@@ -101,7 +101,7 @@ checkouts ended automatically; account changes and password resets; and every ch
 
 ## Tests
 
-574 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
+579 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
 
 - **Refusals:** every rule is tested from both sides, including requests sent directly instead of
   through the page (another department's item, a missing CSRF token, an action behind a greyed-out button).
@@ -232,9 +232,10 @@ transaction, so an upgrade either completes fully or changes nothing. Upgrades n
 
 ## Demo mode and hosting
 
-Setting the environment variable `TRACKER_DEMO=1` turns on demo mode: if the database has no
-accounts yet, it is filled with the sample data, and the login page shows the demo logins.
-A database that already has accounts is never touched, so demo mode can't overwrite real data.
+Setting the environment variable `TRACKER_DEMO=1` turns on demo mode: the login page shows the
+demo logins, and every start begins with fresh sample data, so the due dates never go stale.
+Demo mode marks each database it fills, and only ever replaces a marked one. Any other database
+(one with real accounts) is left exactly as it is, so demo mode can't overwrite real data.
 
 The public demo runs on [Replit](https://replit.com), set up in [.replit](.replit): a Reserved VM
 deployment runs the app under gunicorn with one worker process. The secret key is stored in

@@ -54,6 +54,10 @@ def create_app(test_config=None, instance_path=None):
 
     os.makedirs(app.instance_path, exist_ok=True)
 
+    # Demo mode starts with fresh demo data every time (see demo.py).
+    if app.config["DEMO"] and demo.remove_old_demo_data(app):
+        app.logger.warning("Demo mode: removed the previous demo data.")
+
     db.init_app(app)
     app.register_blueprint(auth.bp)
 
