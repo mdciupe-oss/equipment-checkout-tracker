@@ -6,6 +6,22 @@ check them back in, and see what's overdue. Each department manages its own equi
 
 Built with Python, Flask, SQLite and pytest.
 
+## Try the demo
+
+**Demo link:** _(Replit link to be added)_
+
+The demo has two departments with sample equipment, a few checkouts (one of them overdue) and a
+history in the audit log. Log in as either:
+
+| Username | Password | |
+|---|---|---|
+| `demo-user` | `demo-user-pass` | a regular user in the Library department |
+| `demo-admin` | `demo-admin-pass` | an admin: every department, plus the Users, Lists and Audit log pages |
+
+These passwords are for the demo only. Everyone shares these two accounts, so their passwords
+can't be changed or reset and they can't be deactivated. Everything else works as described below.
+The demo data is reset from time to time.
+
 ## Features
 
 **Equipment**
@@ -85,7 +101,7 @@ checkouts ended automatically; account changes and password resets; and every ch
 
 ## Tests
 
-546 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
+574 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
 
 - **Refusals:** every rule is tested from both sides, including requests sent directly instead of
   through the page (another department's item, a missing CSRF token, an action behind a greyed-out button).
@@ -200,6 +216,7 @@ tracker/
   admin.py         Users page
   lists.py         categories, brands and departments
   audit.py         audit log: recording and the admin page
+  demo.py          demo mode: sample data and the shared demo logins
   schema.sql       database structure for a new database
   migrations.py    numbered upgrades for databases made by older versions
   templates/       HTML pages
@@ -213,6 +230,16 @@ When the app starts, it brings an older database up to date automatically. It ba
 first (`instance/tracker.before-migration-N-….sqlite`) and makes each change in a single
 transaction, so an upgrade either completes fully or changes nothing. Upgrades never delete data.
 
+## Demo mode and hosting
+
+Setting the environment variable `TRACKER_DEMO=1` turns on demo mode: if the database has no
+accounts yet, it is filled with the sample data, and the login page shows the demo logins.
+A database that already has accounts is never touched, so demo mode can't overwrite real data.
+
+The public demo runs on [Replit](https://replit.com), set up in [.replit](.replit): a Reserved VM
+deployment runs the app under gunicorn with one worker process. The secret key is stored in
+Replit's Secrets as `TRACKER_SECRET_KEY`.
+
 ## Status
 
-Feature-complete for the current acceptance criteria; a public demo link is next.
+Feature-complete for the current acceptance criteria.

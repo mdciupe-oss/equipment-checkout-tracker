@@ -323,6 +323,15 @@ def change_password():
     if g.user is None:
         return redirect_to_login()
 
+    from . import demo  # here: demo imports audit, which imports this module
+
+    if demo.is_protected(g.user):
+        # Shown instead of the form; a form sent directly is refused too.
+        return render_template(
+            "auth/password.html", demo_refusal=demo.PROTECTED_MESSAGE, errors={},
+            min_length=MIN_PASSWORD_LENGTH, required=False,
+        ), (403 if request.method == "POST" else 200)
+
     errors = {}
     if request.method == "POST":
         # Passwords are not stripped: spaces may be part of them.

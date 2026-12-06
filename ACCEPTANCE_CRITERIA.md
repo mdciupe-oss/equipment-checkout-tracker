@@ -35,3 +35,4 @@
 [ ] Creating, deactivating, and reactivating an account and changing its department are recorded in the audit log; an admin can't deactivate their own account.
 [ ] Renaming a category or brand renames it on every item that uses it; a deactivated entry stays on its items but can't be chosen for others. Every list change is recorded in the audit log.
 [ ] An admin can add and rename departments; a department with accounts or equipment can't be deleted.
+[ ] The demo starts with sample data (two departments, equipment, checkouts including one overdue) and shows a demo user and a demo admin login; their passwords can't be changed or reset and they can't be deactivated. Demo mode never changes a database that already has accounts.

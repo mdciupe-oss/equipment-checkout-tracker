@@ -10,7 +10,7 @@ from flask import (
     Blueprint, abort, flash, g, make_response, redirect, render_template, request, url_for,
 )
 
-from . import audit, auth, passwords
+from . import audit, auth, demo, passwords
 from .auth import get_user, list_departments, require_admin_for_blueprint
 from .db import get_db
 
@@ -72,6 +72,8 @@ def reset_refusal(user):
     """Why this account's password can't be reset here, or None."""
     if user["id"] == g.user["id"]:
         return "Use Change password for your own account."
+    if demo.is_protected(user):
+        return demo.PROTECTED_MESSAGE
     if not user["is_active"]:
         return f"\"{user['username']}\" is inactive."
     return None
@@ -80,6 +82,8 @@ def reset_refusal(user):
 def deactivate_refusal(user):
     if user["id"] == g.user["id"]:
         return "You can't deactivate your own account."
+    if demo.is_protected(user):
+        return demo.PROTECTED_MESSAGE
     if not user["is_active"]:
         return f"\"{user['username']}\" is already inactive."
     return None

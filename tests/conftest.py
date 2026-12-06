@@ -12,6 +12,12 @@ TEST_CATEGORIES = ["Misc", "Computer", "Laptop", "Laptops", "Camera", "Changed",
                    "Y", "B", "C", "<i>C</i>", "Other category"]
 
 
+@pytest.fixture(autouse=True)
+def no_demo_mode(monkeypatch):
+    """Demo mode is off in every test unless a test switches it on."""
+    monkeypatch.delenv("TRACKER_DEMO", raising=False)
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     # Never read the developer's real secret or database during tests.

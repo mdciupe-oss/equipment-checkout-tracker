@@ -3,7 +3,7 @@ import os
 from flask import Flask, g, redirect, render_template, request, url_for
 from flask_wtf.csrf import CSRFError, CSRFProtect
 
-from . import admin, audit, auth, checkouts, db, items, lists
+from . import admin, audit, auth, checkouts, db, demo, items, lists
 
 csrf = CSRFProtect()
 
@@ -43,6 +43,8 @@ def create_app(test_config=None, instance_path=None):
 
     if os.environ.get(SECRET_KEY_ENV_VAR):
         app.config["SECRET_KEY"] = os.environ[SECRET_KEY_ENV_VAR]
+    # Demo mode (sample data, shared logins) only when explicitly switched on.
+    app.config["DEMO"] = os.environ.get(demo.ENV_VAR) == "1"
 
     if test_config is not None:
         app.config.update(test_config)
@@ -83,5 +85,13 @@ def create_app(test_config=None, instance_path=None):
     @app.route("/")
     def home():
         return render_template("home.html")
+
+    @app.context_processor
+    def demo_logins():
+        """The shared logins, shown on the login page in demo mode."""
+        return {"demo_logins": demo.DEMO_PASSWORDS if app.config["DEMO"] else None}
+
+    if app.config["DEMO"]:
+        demo.seed_if_empty(app)
 
     return app

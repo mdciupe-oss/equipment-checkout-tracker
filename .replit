@@ -1,0 +1,22 @@
+# Replit settings for the public demo. TRACKER_DEMO=1 fills an empty database
+# with sample data and shows the demo logins on the login page (tracker/demo.py).
+# The secret key comes from Replit's Secrets as TRACKER_SECRET_KEY.
+
+modules = ["python-3.12"]
+
+# The Run button in the workspace (Flask's own server, for trying things out).
+run = "pip install -q -r requirements.txt && TRACKER_DEMO=1 python -m flask --app tracker run --host 0.0.0.0 --port 5000"
+
+[nix]
+channel = "stable-24_05"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
+
+# The published demo: a Reserved VM stays up all the time.
+# One worker process, so only one process ever fills the empty database.
+[deployment]
+deploymentTarget = "vm"
+build = ["pip", "install", "-r", "requirements.txt"]
+run = ["sh", "-c", "TRACKER_DEMO=1 gunicorn --bind 0.0.0.0:5000 --workers 1 --threads 4 'tracker:create_app()'"]
