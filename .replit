@@ -16,7 +16,8 @@ externalPort = 80
 
 # The published demo: a Reserved VM stays up all the time.
 # One worker process, so only one process ever fills the empty database.
+# The port is the one Replit gives in PORT, or 5000 if it gives none.
 [deployment]
 deploymentTarget = "vm"
 build = ["pip", "install", "-r", "requirements.txt"]
-run = ["sh", "-c", "TRACKER_DEMO=1 gunicorn --bind 0.0.0.0:5000 --workers 1 --threads 4 'tracker:create_app()'"]
+run = ["sh", "-c", "TRACKER_DEMO=1 gunicorn --bind 0.0.0.0:${PORT:-5000} --workers 1 --threads 4 'tracker:create_app()'"]
