@@ -120,8 +120,8 @@ def test_audit_page_shows_the_account(app, make_user):
     assert "<td>command line</td>" in page
     assert "<td>Make admin</td>" in page
     assert "<td>Account: dana</td>" in page
-    assert "Account: dana" in dana.get("/audit/?item=DAN").text
-    assert "Account: dana" not in dana.get("/audit/?item=alice").text
+    assert "Account: dana" in dana.get("/audit/?user=dana").text
+    assert "Account: dana" not in dana.get("/audit/?user=alice").text
 
 
 def test_username_is_required(app):

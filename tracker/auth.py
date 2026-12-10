@@ -118,7 +118,7 @@ def create_admin(username, department):
                              role=ROLE_ADMIN, temporary_password_expires=f"{expires} UTC")
     click.echo(f"Created admin \"{username}\" ({found['name']}).")
     click.echo(f"Temporary password: {password}")
-    click.echo(f"It works until {expires} UTC. They must choose a new password when they log in.")
+    click.echo(f"It works until {expires} UTC. A new password must be chosen at the next login.")
 
 
 @bp.cli.command("make-admin")
@@ -161,7 +161,7 @@ def reset_password_command(username):
         audit.record_account(audit.RESET_PASSWORD, user["id"], run_as=computer_account(),
                              temporary_password_expires=f"{expires} UTC")
     click.echo(f"Temporary password for \"{user['username']}\": {password}")
-    click.echo(f"It works until {expires} UTC. They must choose a new password when they log in.")
+    click.echo(f"It works until {expires} UTC. A new password must be chosen at the next login.")
 
 
 def computer_account():
@@ -195,8 +195,7 @@ def load_logged_in_user():
     idle_seconds = now() - session.get("last_active", 0)
     if idle_seconds > minutes * 60:
         session.clear()
-        flash(f"You were logged out after {minutes} minutes of inactivity. "
-              "Please log in again.")
+        flash(f"You were logged out after {minutes} minutes of inactivity.")
         return
 
     user = get_user(user_id)
@@ -207,7 +206,7 @@ def load_logged_in_user():
     if session.get("session_version", 0) != user["session_version"]:
         # The password was changed or reset since this session started.
         session.clear()
-        flash("You were logged out because the password of this account was changed.")
+        flash("You were logged out because your password was changed.")
         return
 
     g.user = user
@@ -347,8 +346,7 @@ def change_password():
                 passwords.set_own_password(g.user["id"], data["new_password"])
                 audit.record_account(audit.CHANGE_PASSWORD, g.user["id"],
                                      **({"after": "reset"} if g.user["must_change_password"] else {}))
-            flash("Your password was changed. Anywhere else you were logged in, "
-                  "you have been logged out.")
+            flash("Your password was changed. You were logged out on your other devices.")
             return redirect(url_for("items.index"))
 
     return render_template(

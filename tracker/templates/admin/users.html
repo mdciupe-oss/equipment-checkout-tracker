@@ -40,20 +40,19 @@
                 {{ disabled("Reset password", u.reset_refusal) }}
               {% else %}
                 {{ post_button("Reset password", url_for("admin.reset_password", user_id=u.id),
-                               "Reset the password of " ~ who ~ "? They will be logged out everywhere and must choose a new password.") }}
+                               "Reset the password of " ~ who ~ "? The account will be logged out.") }}
               {% endif %}
 
               <a class="button" href="{{ url_for('admin.department', user_id=u.id) }}">Change department</a>
 
               {% if not u.is_active %}
                 {{ post_button("Reactivate", url_for("admin.reactivate", user_id=u.id),
-                               "Reactivate " ~ who ~ "? They will be able to log in again.") }}
+                               "Reactivate " ~ who ~ "?") }}
               {% elif u.deactivate_refusal %}
                 {{ disabled("Deactivate", u.deactivate_refusal) }}
               {% else %}
                 {{ post_button("Deactivate", url_for("admin.deactivate", user_id=u.id),
-                               "Deactivate " ~ who ~ "? They will be logged out and can't log in until reactivated."
-                               ~ u.checkouts_warning) }}
+                               "Deactivate " ~ who ~ "?" ~ u.checkouts_warning) }}
               {% endif %}
             </div>
           </td>

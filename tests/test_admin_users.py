@@ -6,6 +6,7 @@ Dana is an admin in Library. The clock and today's date are fixed.
 """
 import html
 import re
+import sqlite3
 from datetime import date, datetime, timezone
 
 import pytest
@@ -130,7 +131,7 @@ def test_admin_creates_an_account_with_a_temporary_password(app, dana):
     assert "<h1>Account created</h1>" in response.text
     password = temporary_password(response)
     assert re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", password)
-    assert "shown <strong>only on this page</strong>" in response.text
+    assert "it won't be shown again" in response.text
     assert "2026-12-02 12:00:00 UTC" in response.text  # 24 hours
 
     erin = account(app, "erin")
@@ -311,7 +312,8 @@ def test_deactivated_user_is_logged_out_and_cannot_log_in(app, dana, alice):
 
     response = dana.post(f"/admin/users/{alice_id}/deactivate", follow_redirects=True)
 
-    assert 'Deactivated "alice". They have been logged out and can\'t log in.' in said(response)
+    assert 'Deactivated "alice".' in said(response)
+    assert "checked out to this account" not in said(response)
     assert account(app, "alice")["is_active"] == 0
     assert not is_logged_in(alice)
     assert not can_log_in(app, "alice")
@@ -324,7 +326,7 @@ def test_reactivated_user_can_log_in_again(app, dana, make_user):
 
     response = dana.post(f"/admin/users/{gone_id}/reactivate", follow_redirects=True)
 
-    assert 'Reactivated "gone". They can log in again.' in said(response)
+    assert 'Reactivated "gone".' in said(response)
     assert can_log_in(app, "gone")
     assert log(app)[-1]["action"] == "Reactivate account"
 
@@ -427,14 +429,12 @@ def test_deactivate_warns_about_items_still_checked_out(app, dana, alice):
 
     page = dana.get("/admin/users/").text
     question = confirm_question(page, "deactivate", alice_id)
-    assert question == ("Deactivate alice (Library)? They will be logged out and can&#39;t log in"
-                        " until reactivated. They have 2 items checked out, which will stay"
-                        " checked out; an admin can return them.")
+    assert question == "Deactivate alice (Library)? 2 items are checked out to this account."
     assert re.search(r"<td>alice</td>.*?<td>2</td>", page, re.S)
 
     response = dana.post(f"/admin/users/{alice_id}/deactivate", follow_redirects=True)
 
-    assert "2 items still checked out to them." in said(response)
+    assert 'Deactivated "alice". 2 items are still checked out to this account.' in said(response)
     assert log(app)[-1]["details"] == "open checkouts: 2"
     assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 2
     dana.post(f"/items/{run_item_id(dana, 'LIB-001')}/return")  # an admin can still return them
@@ -492,7 +492,7 @@ def test_department_page(app, dana, alice):
 def test_same_department_changes_nothing(app, dana, alice):
     move(dana, app, "alice", "Library")
 
-    assert '"alice" is already in Library. Nothing was changed.' in said(dana.get("/admin/users/"))
+    assert '"alice" is already in Library.' in said(dana.get("/admin/users/"))
     assert log(app) == []
 
 
@@ -513,27 +513,135 @@ def test_admin_can_change_their_own_department(app, dana):
     assert "dana (Facilities, admin)" in dana.get("/items/").text
 
 
-def test_department_change_warns_about_items_still_checked_out(app, dana, alice):
+def department_page(dana, app, username):
+    return text(dana.get(f"/admin/users/{account(app, username)['id']}/department"))
+
+
+def test_department_page_says_checked_out_items_will_be_returned(app, dana, alice):
     add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
 
-    page = dana.get(f"/admin/users/{account(app, 'alice')['id']}/department").text
+    page = department_page(dana, app, "alice")
 
     assert 'class="warning"' in page
     assert "alice has 1 item checked out:" in page
-    assert "<li>Item LIB-001 (LIB-001, Library), due 2026-12-15</li>" in page
-    assert "an admin can return them." in page
+    assert "<li>Item LIB-001 (LIB-001), due 2026-12-15</li>" in page
+    assert " ".join(page.split()).count("Moving alice returns it.") == 1
+    assert "stay checked out" not in page
 
 
-def test_after_moving_the_old_item_is_returned_by_an_admin(app, dana, alice):
+def test_department_page_wording_for_several_items(app, dana, alice):
     add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
-    item_id = run_item_id(alice, "LIB-001")
+    add_and_check_out(alice, "LIB-002", account(app, "alice")["id"])
+
+    page = " ".join(department_page(dana, app, "alice").split())
+
+    assert "alice has 2 items checked out:" in page
+    assert "Moving alice returns them." in page
+
+
+def open_checkouts(app):
+    return run(app, "SELECT i.asset_tag, c.borrower FROM checkout c"
+                    " JOIN equipment_item i ON i.id = c.item_id"
+                    " WHERE c.returned_at IS NULL ORDER BY i.asset_tag")
+
+
+def status_of(app, tag):
+    return run(app, "SELECT status FROM equipment_item WHERE asset_tag = ?", (tag,))[0]["status"]
+
+
+def test_moving_returns_the_items_left_behind(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+    add_and_check_out(alice, "LIB-002", alice_id)
 
     move(dana, app, "alice", "Facilities")
 
-    assert "LIB-001" not in alice.get("/items/").text
-    assert alice.post(f"/items/{item_id}/return").status_code == 404
-    dana.post(f"/items/{item_id}/return")
-    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 0
+    assert open_checkouts(app) == []
+    assert status_of(app, "LIB-001") == status_of(app, "LIB-002") == "Available"
+    checkouts = run(app, "SELECT returned_at, ended_automatically FROM checkout")
+    assert all(c["returned_at"] and c["ended_automatically"] == 0 for c in checkouts)
+    assert ('Moved "alice" from Library to Facilities. Returned:'
+            ' Item LIB-001 (LIB-001), Item LIB-002 (LIB-002).') in said(dana.get("/admin/users/"))
+
+
+def test_moving_records_each_return_and_the_count(app, dana, alice):
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+
+    move(dana, app, "alice", "Facilities")
+
+    returns = run(app, "SELECT username, asset_tag, department, details FROM audit_log"
+                       " WHERE action = 'Return'")
+    assert returns == [{"username": "dana", "asset_tag": "LIB-001", "department": "Library",
+                        "details": "done by admin (dana), for alice;"
+                                   " reason: moved to Facilities"}]
+    assert log(app)[-1] == {"username": "dana", "action": "Change department",
+                            "target_username": "alice", "department": "Facilities",
+                            "details": "department: Library → Facilities; items returned: 1"}
+
+
+def test_old_department_can_check_the_item_out_right_after_the_move(app, dana, alice, browser):
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+    carol = browser("carol")  # also in Library
+    move(dana, app, "alice", "Facilities")
+
+    add_and_check_out_existing = carol.post(
+        f"/items/{run_item_id(carol, 'LIB-001')}/checkout",
+        data={"borrower_id": str(account(app, "carol")["id"]), "due_date": "2026-12-15"})
+
+    assert add_and_check_out_existing.status_code == 302
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "carol"}]
+
+
+def test_moving_leaves_other_peoples_checkouts_alone(app, dana, alice, browser):
+    carol = browser("carol")
+    add_and_check_out(carol, "LIB-001", account(app, "carol")["id"])
+    add_and_check_out(alice, "LIB-002", account(app, "alice")["id"])
+
+    move(dana, app, "alice", "Facilities")
+
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "carol"}]
+
+
+def test_moving_keeps_checkouts_from_the_new_department(app, dana, alice, browser):
+    # Possible in data from before borrowers came from the item's department.
+    bob = browser("bob", "Facilities")
+    add_and_check_out(bob, "FAC-001", account(app, "bob")["id"])
+    run(app, "UPDATE checkout SET borrower = 'alice'")
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+    assert "Items from the new department stay checked out." in department_page(dana, app, "alice")
+
+    move(dana, app, "alice", "Facilities")
+
+    assert open_checkouts(app) == [{"asset_tag": "FAC-001", "borrower": "alice"}]
+    assert "FAC-001" in alice.get("/checkouts/").text  # she can still see and return it
+
+
+def test_moving_without_checkouts_returns_nothing(app, dana, alice):
+    move(dana, app, "alice", "Facilities")
+
+    assert run(app, "SELECT COUNT(*) AS n FROM audit_log WHERE action = 'Return'")[0]["n"] == 0
+    assert log(app)[-1]["details"] == "department: Library → Facilities"
+    assert "Returned" not in said(dana.get("/admin/users/"))
+
+
+def test_a_failed_return_undoes_the_whole_move(app, dana, alice, monkeypatch):
+    from tracker import audit
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+    real_record = audit.record
+
+    def failing_record(action, *args, **kwargs):
+        if action == audit.RETURN:
+            raise sqlite3.OperationalError("disk I/O error")
+        return real_record(action, *args, **kwargs)
+    monkeypatch.setattr(audit, "record", failing_record)
+
+    with pytest.raises(sqlite3.OperationalError):
+        move(dana, app, "alice", "Facilities")
+
+    assert account(app, "alice")["department_id"] == department_id(app, "Library")
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "alice"}]
+    assert status_of(app, "LIB-001") == "Checked out"
+    assert log(app) == []
 
 
 def test_concurrent_department_change_is_reported_not_recorded(app, dana, alice, monkeypatch):
@@ -573,4 +681,34 @@ def test_new_actions_can_be_filtered_in_the_audit_log(app, dana, alice):
     for action in ("Create account", "Deactivate account", "Reactivate account", "Change department"):
         assert f"<option>{action}</option>" in page
         assert f"<td>{action}</td>" in dana.get(f"/audit/?action={action}").text
-    assert "<td>Account: alice</td>" in dana.get("/audit/?item=alice").text
+
+
+def test_user_filter_shows_what_they_did_and_what_was_done_to_their_account(app, dana, alice):
+    add_and_check_out(alice, "LIB-001", account(app, "alice")["id"])
+    dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
+    create(dana, app)  # erin: nothing to do with alice
+
+    page = dana.get("/audit/?user=alice").text
+
+    for action in ("Add", "Check out", "Deactivate account"):
+        assert f"<td>{action}</td>" in page
+    assert "<td>Account: alice</td>" in page
+    assert "Create account" not in page.split("</select>")[-1]  # not in the table
+
+
+def test_user_list_includes_accounts_nobody_has_used_yet(app, dana, alice):
+    dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
+    create(dana, app)
+
+    page = dana.get("/audit/").text
+
+    assert "<option>erin</option>" in page
+    assert page.count("<option>alice</option>") == 1  # listed once, though in two columns
+    assert "<td>Account: erin</td>" in dana.get("/audit/?user=erin").text
+
+
+def test_search_box_is_for_items_and_list_entries_not_accounts(app, dana, alice):
+    dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
+
+    assert "Item, asset tag or list entry" in dana.get("/audit/").text
+    assert "No entries match." in dana.get("/audit/?item=alice").text

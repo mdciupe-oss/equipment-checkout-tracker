@@ -321,7 +321,7 @@ def edit_refusal(item):
     # Admins may prepare a retired item (e.g. its condition) before it is
     # reactivated; for everyone else retired items are read-only.
     if item["status"] == STATUS_RETIRED and not is_admin():
-        return f"\"{item['name']}\" is retired. Retired items can't be edited."
+        return f"\"{item['name']}\" is retired."
     return None
 
 
@@ -329,7 +329,7 @@ def retire_refusal(item):
     if item["status"] == STATUS_RETIRED:
         return f"\"{item['name']}\" is already retired."
     if item["status"] == STATUS_CHECKED_OUT:
-        return f"\"{item['name']}\" is checked out. Return it before retiring it."
+        return f"\"{item['name']}\" is checked out."
     return None
 
 
@@ -452,13 +452,11 @@ def reactivate(item_id):
             reactivated = change_status(item_id, STATUS_RETIRED, STATUS_AVAILABLE)
             if reactivated:
                 audit.record(audit.REACTIVATE, item_id)
-        message = f"Reactivated \"{item['name']}\" (asset tag {item['asset_tag']}). "
         if not reactivated:
             flash(f"\"{item['name']}\" was just changed by someone else and was not reactivated.")
-        elif item["condition"] == CONDITION_NEEDS_REPAIR:
-            flash(message + "It still needs repair: edit its condition before checking it out.")
         else:
-            flash(message + "It is available again.")
+            flash(f"Reactivated \"{item['name']}\" (asset tag {item['asset_tag']})."
+                  + (" It still needs repair." if item["condition"] == CONDITION_NEEDS_REPAIR else ""))
     return redirect(url_for("items.index"))
 
 

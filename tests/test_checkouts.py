@@ -159,6 +159,32 @@ def test_form_lists_the_departments_accounts_with_yourself_preselected(app, alic
         ("Choose a borrower", False), ("alice", False), ("carol", True)]
 
 
+def test_form_names_the_items_department(app, alice):
+    page = alice.get(f"/items/{item(app)['id']}/checkout").text
+
+    assert "Department: Library" in page
+    assert "no active accounts" not in page
+
+
+def test_admin_from_another_department_sees_the_items_department(app, bob, admin):
+    # dana is in Library; the drill belongs to Facilities, so only bob can borrow it
+    page = admin.get(f"/items/{item(app, 'FAC-001')['id']}/checkout").text
+
+    assert "Department: Facilities" in page
+    assert borrower_options(page) == [("Choose a borrower", False), ("bob", False)]
+
+
+def test_form_names_the_department_that_has_no_one_to_borrow(app, bob, admin):
+    with app.app_context():
+        db = get_db()
+        db.execute("UPDATE user_account SET is_active = 0 WHERE username = 'bob'")
+        db.commit()
+
+    page = admin.get(f"/items/{item(app, 'FAC-001')['id']}/checkout").text
+
+    assert "Facilities has no active accounts to borrow this item." in page
+
+
 def test_borrower_from_another_department_is_rejected(app, alice, bob):
     response = check_out(alice, item(app)["id"], borrower_id=user_id(app, "bob"))
 
@@ -316,7 +342,7 @@ def test_return_records_time_and_makes_item_available(app, alice):
 
     response = give_back(alice, item(app)["id"], follow_redirects=True)
 
-    assert b"It is available again." in response.data
+    assert b"Returned &#34;Library Laptop&#34; (asset tag LIB-001)." in response.data
     assert item(app)["status"] == "Available"
     [after] = history(app)
     datetime.fromisoformat(after["returned_at"])  # a real timestamp
@@ -499,23 +525,23 @@ def test_return_asks_for_confirmation_naming_the_item(app, alice, admin, path):
 
 
 @pytest.mark.parametrize("condition, outcome", [
-    ("Good", "It will be available again."),
-    ("Needs repair", "It still needs repair, so it can&#39;t be checked out yet."),
+    ("Good", ""),
+    ("Needs repair", " It still needs repair."),
 ])
 def test_retire_and_reactivate_ask_and_report_naming_the_item(app, alice, condition, outcome):
     item_id = item(app)["id"]
     set_condition(alice, item_id, condition)
     label = "&#34;Library Laptop&#34; (asset tag LIB-001)"
 
-    assert (f'data-confirm="Retire {label}? It will stay in the list but can no longer be edited."'
+    assert (f'data-confirm="Retire {label}?"'
             in action_form(alice, "/items/", item_id, "retire"))
     page = alice.post(f"/items/{item_id}/retire", follow_redirects=True)
     assert f"Retired {label}." in flashes(page)
 
-    assert (f'data-confirm="Reactivate {label}? {outcome}"'
+    assert (f'data-confirm="Reactivate {label}?{outcome}"'
             in action_form(alice, "/items/", item_id, "reactivate"))
     page = alice.post(f"/items/{item_id}/reactivate", follow_redirects=True)
-    assert f"Reactivated {label}." in flashes(page)
+    assert f"Reactivated {label}.{outcome}" in flashes(page)
 
 
 def test_return_message_includes_the_asset_tag(app, alice):
@@ -541,7 +567,7 @@ def test_item_name_cannot_become_code_in_the_confirmation(app, alice, path):
 
 # --- Editing while checked out: only the condition --------------------------
 
-LOCKED_NOTE = "Only the condition can be changed until it's returned."
+LOCKED_NOTE = "This item is checked out, so only its condition can be changed."
 EDIT_REFUSED = "This can&#39;t be changed while the item is checked out."
 
 
@@ -628,7 +654,7 @@ def test_retiring_checked_out_item_is_refused(app, alice):
 
     response = alice.post(f"/items/{item(app)['id']}/retire", follow_redirects=True)
 
-    assert "Return it before retiring it." in flashes(response)
+    assert "Library Laptop&#34; is checked out." in flashes(response)
     assert (item(app), history(app)) == before
 
 
@@ -729,7 +755,8 @@ def test_reactivated_item_can_be_checked_out(app, alice):
 
     page = retire_and_reactivate(alice, item_id)
 
-    assert "It is available again." in page
+    assert "Reactivated" in page
+    assert "still needs repair" not in page
     assert f"/items/{item_id}/checkout" in page
     assert CANNOT_CHECK_OUT not in page
     check_out(alice, item_id)
@@ -742,8 +769,7 @@ def test_reactivated_item_needing_repair_explains_why_it_cannot_be_checked_out(a
 
     page = retire_and_reactivate(alice, item_id)
 
-    assert "It still needs repair: edit its condition before checking it out." in page
-    assert "It is available again." not in page
+    assert "(asset tag LIB-001). It still needs repair." in page
     assert CANNOT_CHECK_OUT in page
     assert f"/items/{item_id}/checkout" not in page
 

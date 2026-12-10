@@ -77,14 +77,13 @@
 
                 {% if item.status == "Retired" %}
                   {{ post_button("Reactivate", url_for("items.reactivate", item_id=item.id),
-                                 "Reactivate " ~ label ~ "? "
-                                 ~ ("It still needs repair, so it can't be checked out yet."
-                                    if item.condition == "Needs repair" else "It will be available again.")) }}
+                                 "Reactivate " ~ label ~ "?"
+                                 ~ (" It still needs repair." if item.condition == "Needs repair" else "")) }}
                 {% elif item.retire_refusal %}
                   {{ disabled("Retire", item.retire_refusal) }}
                 {% else %}
                   {{ post_button("Retire", url_for("items.retire", item_id=item.id),
-                                 "Retire " ~ label ~ "? It will stay in the list but can no longer be edited.") }}
+                                 "Retire " ~ label ~ "?") }}
                 {% endif %}
               </div>
             </td>

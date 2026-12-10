@@ -33,7 +33,7 @@ DEMO_PASSWORDS = {DEMO_USER: "demo-user-pass", DEMO_ADMIN: "demo-admin-pass"}
 # Created with the demo data: only a database that has it is ever replaced.
 MARKER_TABLE = "demo_data"
 
-PROTECTED_MESSAGE ="This is a shared demo login: its password and status can't be changed."
+PROTECTED_MESSAGE = "Shared demo accounts can't be changed."
 
 DEPARTMENTS = ["Library", "Physics"]
 

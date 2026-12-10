@@ -102,7 +102,7 @@ def test_change_password_logs_out_other_browsers(app, browser):
 
     response = elsewhere.get("/items/", follow_redirects=True)
     assert response.request.path == "/auth/login"
-    assert "password of this account was changed" in flashes(response)
+    assert "You were logged out because your password was changed." in flashes(response)
     assert is_logged_in(here)
 
 
@@ -200,7 +200,7 @@ def test_reset_shows_temporary_password_once(app, browser, dana):
     assert response.headers["Cache-Control"] == "no-store"
     password = temporary_password(response)
     assert re.fullmatch(r"[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}", password)
-    assert "shown <strong>only on this page</strong>" in response.text
+    assert "it won't be shown again" in response.text
     assert "2026-12-02 12:00:00 UTC" in response.text  # 24 hours
     # Not kept anywhere it could be found again.
     assert password not in dana.get("/admin/users/").text
@@ -226,7 +226,7 @@ def test_reset_logs_the_user_out_everywhere_and_old_password_stops_working(app, 
     # Really logged out, not just sent to choose a new password.
     response = alice.get("/auth/password", follow_redirects=True)
     assert response.request.path == "/auth/login"
-    assert "password of this account was changed" in flashes(response)
+    assert "You were logged out because your password was changed." in flashes(response)
     assert not can_log_in(app, "alice", TEST_PASSWORD)
     assert is_logged_in(dana)
 
@@ -239,7 +239,7 @@ def test_user_must_choose_new_password_before_anything_else(app, browser, dana):
     response = log_in(alice, "alice", password)
     assert response.headers["Location"] == "/auth/password"
     page = alice.get("/auth/password").text
-    assert "Your password was reset by an admin." in page
+    assert "Choose a new password to continue." in page
     assert "Temporary password" in page and ">Cancel<" not in page
 
     for path in ("/", "/items/", "/checkouts/", "/items/new"):
@@ -342,8 +342,8 @@ def test_regular_user_cannot_reset(app, browser):
 def test_reset_needs_confirmation_naming_the_account(app, browser, dana):
     browser()
     page = dana.get("/admin/users/").text
-    assert ('data-confirm="Reset the password of alice (Library)? They will be logged out '
-            'everywhere and must choose a new password."') in page
+    assert ('data-confirm="Reset the password of alice (Library)? The account will be logged out."'
+            ) in page
 
 
 def test_reset_is_not_saved_if_it_cannot_be_recorded(app, browser, dana):

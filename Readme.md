@@ -22,6 +22,16 @@ These passwords are for the demo only. Everyone shares these two accounts, so th
 can't be changed or reset and they can't be deactivated. Everything else works as described below.
 The demo starts again with fresh data, dated from that day, whenever the app restarts.
 
+## Highlights
+
+- **592 automated tests** (pytest). For the important rules, each test was confirmed to fail
+  when its rule is deliberately broken.
+- **Deployed on Replit:** a Reserved VM with secrets management, and demo data rebuilt
+  automatically on every start.
+- **Scripted operations:** command-line tools for admin accounts and password resets, and automatic
+  database migrations with backups.
+- **Audit log** that the database itself protects from changes.
+
 ## Features
 
 **Equipment**
@@ -51,7 +61,8 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 **Admin pages**
 
 - Users: create accounts, reset passwords, deactivate and reactivate accounts, change a user's
-  department (with a warning when they still have items checked out).
+  department. Moving someone returns what they have checked out in their old department, so their
+  colleagues there can use it again; the page lists those items first.
 - Lists: add, rename, deactivate and delete categories and brands; add, rename and delete
   departments. Renaming an entry updates every item that uses it.
 - Audit log (see below).
@@ -91,17 +102,18 @@ Every change is recorded: adding, editing, retiring and reactivating items; chec
 checkouts ended automatically; account changes and password resets; and every change to the lists.
 
 - Each entry shows when, the action, the item (or account, or list entry), the user, the department,
-  and details such as `condition: Good → Needs repair` or `done by admin (dana), for alice`.
+  and details such as `condition: Good â†’ Needs repair` or `done by admin (dana), for alice`.
 - An entry is saved in the same transaction as the change it describes: if one can't be saved,
   neither is.
 - Entries can't be changed or deleted. The database itself refuses.
 - Names are stored as they were at the time, so entries stay readable after renames.
 - Passwords, including temporary ones, are never recorded.
-- Only admins can read it, filtered by user, action, or item, account or list entry, 50 entries a page.
+- Only admins can read it, 50 entries a page, filtered by action, by item or list entry, or by
+  user: what that person did and what was done to their account.
 
 ## Tests
 
-579 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
+592 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
 
 - **Refusals:** every rule is tested from both sides, including requests sent directly instead of
   through the page (another department's item, a missing CSRF token, an action behind a greyed-out button).
@@ -227,7 +239,7 @@ tests/             pytest tests, one file per area
 ## Database upgrades
 
 When the app starts, it brings an older database up to date automatically. It backs up the file
-first (`instance/tracker.before-migration-N-….sqlite`) and makes each change in a single
+first (`instance/tracker.before-migration-N-â€¦.sqlite`) and makes each change in a single
 transaction, so an upgrade either completes fully or changes nothing. Upgrades never delete data.
 
 ## Demo mode and hosting

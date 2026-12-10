@@ -251,7 +251,9 @@ def test_admin_can_edit_a_retired_item_which_stays_retired(app, people):
 
     dana.post(f"/items/{fac_id}/reactivate")
     assert item(app, "FAC-001")["status"] == "Available"
-    assert "It is available again." in dana.get("/items/").text  # not "still needs repair"
+    page = dana.get("/items/").text
+    assert "Reactivated" in page
+    assert "still needs repair" not in page
 
 
 def test_edit_button_on_retired_items_is_for_admins_only(app, people):
@@ -275,7 +277,7 @@ def test_regular_user_still_cannot_edit_a_retired_item(app, people):
         "name": "Changed", "category": "Misc", "asset_tag": "LIB-001", "condition": "Fair"},
         follow_redirects=True)
 
-    assert "Retired items can&#39;t be edited." in response.text
+    assert "&#34;Library Laptop&#34; is retired." in response.text
     assert item(app, "LIB-001") == before
 
 

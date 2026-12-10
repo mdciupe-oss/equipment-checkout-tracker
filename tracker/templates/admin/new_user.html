@@ -7,8 +7,7 @@
     <p class="error" role="alert">Please fix the problems below.</p>
   {% endif %}
 
-  <p class="hint">The new user gets a temporary password, shown to you once on the next page.
-    They must choose their own password when they first log in.</p>
+  <p class="hint">The next page shows a temporary password for the new user, once.</p>
 
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

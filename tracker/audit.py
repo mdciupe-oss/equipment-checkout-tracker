@@ -108,8 +108,9 @@ def search(filters, page):
     """One page of entries, newest first, and whether there are older ones."""
     conditions, params = ["1 = 1"], []
     if filters["user"]:
-        conditions.append("username = ? COLLATE NOCASE")
-        params.append(filters["user"])
+        # What they did, and what was done to their account.
+        conditions.append("(username = ? COLLATE NOCASE OR target_username = ? COLLATE NOCASE)")
+        params += [filters["user"]] * 2
     if filters["action"]:
         conditions.append("action = ?")
         params.append(filters["action"])
@@ -117,8 +118,8 @@ def search(filters, page):
         # instr, not LIKE: % and _ in the search text are ordinary characters.
         conditions.append(
             "(instr(lower(item_name), lower(?)) OR instr(lower(asset_tag), lower(?))"
-            " OR instr(lower(target_username), lower(?)) OR instr(lower(list_entry), lower(?)))")
-        params += [filters["item"]] * 4
+            " OR instr(lower(list_entry), lower(?)))")
+        params += [filters["item"]] * 3
     rows = get_db().execute(
         f"SELECT * FROM audit_log WHERE {' AND '.join(conditions)}"
         " ORDER BY id DESC LIMIT ? OFFSET ?",
@@ -128,8 +129,11 @@ def search(filters, page):
 
 
 def usernames_in_log():
-    return [row["username"] for row in get_db().execute(
-        "SELECT DISTINCT username FROM audit_log ORDER BY username COLLATE NOCASE")]
+    """Everyone who did something, or whose account something was done to."""
+    return [row["name"] for row in get_db().execute(
+        "SELECT username AS name FROM audit_log"
+        " UNION SELECT target_username FROM audit_log WHERE target_username IS NOT NULL"
+        " ORDER BY name COLLATE NOCASE")]
 
 
 # --- Views -----------------------------------------------------------------

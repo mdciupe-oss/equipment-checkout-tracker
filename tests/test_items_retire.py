@@ -58,7 +58,7 @@ def test_opening_edit_form_for_retired_item_is_rejected(client, item):
     response = client.get(f"/items/{item['id']}/edit", follow_redirects=True)
 
     assert response.request.path == "/items/"
-    assert "Retired items can&#39;t be edited." in flashes(response)
+    assert "Dell Laptop&#34; is retired." in flashes(response)
     assert b"Save changes" not in response.data
 
 
@@ -74,7 +74,7 @@ def test_submitting_edit_for_retired_item_is_rejected(client, app, item):
     )
 
     assert response.request.path == "/items/"
-    assert "Retired items can&#39;t be edited." in flashes(response)
+    assert "Dell Laptop&#34; is retired." in flashes(response)
     assert dict(get_row(app, item["id"])) == dict(before)
 
 
@@ -128,7 +128,7 @@ def test_reactivate_sets_status_back_to_available(client, app, item):
     response = reactivate(client, item, follow_redirects=True)
 
     assert response.request.path == "/items/"
-    assert b"It is available again." in response.data
+    assert b"Reactivated &#34;Dell Laptop&#34;" in response.data
     after = get_row(app, item["id"])
     assert after["status"] == "Available"
     assert {**dict(before), "status": "Available"} == dict(after)

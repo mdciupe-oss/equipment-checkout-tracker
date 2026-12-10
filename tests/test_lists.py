@@ -437,14 +437,13 @@ def test_deactivate_and_reactivate(app, alice, dana):
     page = dana.get("/admin/lists/").text
     question = re.search(rf'action="/admin/lists/categories/{laptop_id}/deactivate" data-confirm="([^"]*)"',
                          page).group(1)
-    assert html.unescape(question) == ('Deactivate Category "Laptop"? It can no longer be chosen.'
-                                       " The 2 items that have it keep it.")
+    assert html.unescape(question) == 'Deactivate category "Laptop"? The 2 items that have it keep it.'
     assert row_buttons(page, "categories", "Laptop")["Delete"] == \
         '"Laptop" is used by 2 items. Deactivate it instead.'
 
     response = dana.post(f"/admin/lists/categories/{laptop_id}/deactivate", follow_redirects=True)
 
-    assert "It can no longer be chosen; items that have it keep it." in said(response)
+    assert 'Deactivated "Laptop".' in said(response)
     assert entry(app, "categories", "Laptop")["is_active"] == 0
     assert item(app)["category"] == "Laptop"
     assert "Laptop" not in [v for v, _, _ in options(alice.get("/items/new").text, "category")]
@@ -452,7 +451,7 @@ def test_deactivate_and_reactivate(app, alice, dana):
 
     response = dana.post(f"/admin/lists/categories/{laptop_id}/reactivate", follow_redirects=True)
 
-    assert "It can be chosen again." in said(response)
+    assert 'Reactivated "Laptop".' in said(response)
     assert ("Laptop", "Laptop", False) in options(alice.get("/items/new").text, "category")
     assert [(e["action"], e["details"]) for e in log(app)] == [
         ("Deactivate list entry", "used by items: 2"), ("Reactivate list entry", "")]

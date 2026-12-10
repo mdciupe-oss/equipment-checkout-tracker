@@ -14,8 +14,6 @@
 
 {% block content %}
   <h1>Lists</h1>
-  <p class="hint">The choices for an item's category and brand, shared by every department,
-    and the departments themselves. An entry that is in use can't be deleted.</p>
 
   {% for s in sections %}
     <h2 id="{{ s.kind }}">{{ s.plural }}</h2>
@@ -37,7 +35,7 @@
         <thead><tr><th>Name</th><th>Items</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody>
           {% for e in s.entries %}
-            {% set what = s.label ~ ' "' ~ e.name ~ '"' %}
+            {% set what = s.label|lower ~ ' "' ~ e.name ~ '"' %}
             <tr{% if not e.is_active %} class="retired"{% endif %}>
               <td>{{ e.name }}</td>
               <td>{{ e.item_count }}</td>
@@ -52,12 +50,12 @@
 
                   {% if not e.is_active %}
                     {{ post_button("Reactivate", url_for("lists.reactivate", kind=s.kind, entry_id=e.id),
-                                   "Reactivate " ~ what ~ "? It can be chosen for items again.") }}
+                                   "Reactivate " ~ what ~ "?") }}
                   {% elif e.deactivate_refusal %}
                     {{ disabled("Deactivate", e.deactivate_refusal) }}
                   {% else %}
                     {{ post_button("Deactivate", url_for("lists.deactivate", kind=s.kind, entry_id=e.id),
-                                   "Deactivate " ~ what ~ "? It can no longer be chosen."
+                                   "Deactivate " ~ what ~ "?"
                                    ~ (" The " ~ e.item_count ~ " item" ~ ("s" if e.item_count != 1 else "") ~ " that have it keep it." if e.item_count else "")) }}
                   {% endif %}
 
@@ -65,7 +63,7 @@
                     {{ disabled("Delete", e.delete_refusal) }}
                   {% else %}
                     {{ post_button("Delete", url_for("lists.delete", kind=s.kind, entry_id=e.id),
-                                   "Delete " ~ what ~ "? No item uses it.") }}
+                                   "Delete " ~ what ~ "?") }}
                   {% endif %}
                 </div>
               </td>
@@ -80,8 +78,6 @@
   {% endfor %}
 
   <h2 id="departments">Departments</h2>
-  <p class="hint">Renaming a department shows the new name on its accounts and equipment.
-    A department with accounts or equipment can't be deleted.</p>
 
   <form method="post" action="{{ url_for('lists.add_department') }}" class="filters" novalidate
         data-unsaved-guard{% if department_error %} data-start-dirty{% endif %}>
@@ -110,7 +106,7 @@
                 {{ disabled("Delete", d.delete_refusal) }}
               {% else %}
                 {{ post_button("Delete", url_for("lists.delete_department", department_id=d.id),
-                               'Delete the department "' ~ d.name ~ '"? It has no accounts or items.') }}
+                               'Delete the department "' ~ d.name ~ '"?') }}
               {% endif %}
             </div>
           </td>

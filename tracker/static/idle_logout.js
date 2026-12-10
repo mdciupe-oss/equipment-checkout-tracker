@@ -44,8 +44,7 @@
       warning = document.createElement("p");
       warning.className = "idle-warning";
       warning.setAttribute("role", "alert");
-      warning.textContent = "You'll be logged out soon because of inactivity, and " +
-        "unsaved changes will be lost. Press a key or move the mouse to stay logged in.";
+      warning.textContent = "You'll be logged out soon. Move the mouse or press a key to stay logged in.";
       document.body.appendChild(warning);
     } else if (!show && warning) {
       warning.remove();

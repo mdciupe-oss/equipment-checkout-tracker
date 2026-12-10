@@ -10,7 +10,7 @@ from flask import (
     Blueprint, abort, flash, g, make_response, redirect, render_template, request, url_for,
 )
 
-from . import audit, auth, demo, passwords
+from . import audit, auth, demo, items, passwords
 from .auth import get_user, list_departments, require_admin_for_blueprint
 from .db import get_db
 
@@ -66,6 +66,35 @@ def change_department(user_id, old_id, new_id):
     ).rowcount == 1
 
 
+def return_items_left_behind(username, new_department):
+    """When someone moves: return what they have checked out from other
+    departments, which they could no longer see or return. The caller commits.
+
+    Items of the new department (possible in data from before borrowers came
+    from the item's department) stay checked out. Each return is recorded,
+    done by the admin for that person. Returns the returned items.
+    """
+    db = get_db()
+    closed = db.execute(
+        "UPDATE checkout SET returned_at = CURRENT_TIMESTAMP"
+        " WHERE borrower = ? AND returned_at IS NULL"
+        " AND item_id IN (SELECT id FROM equipment_item WHERE department_id != ?)"
+        " RETURNING item_id",
+        (username, new_department["id"]),
+    ).fetchall()
+    returned = []
+    for checkout in closed:
+        if not items.change_status(checkout["item_id"], items.STATUS_CHECKED_OUT,
+                                   items.STATUS_AVAILABLE):
+            # An open checkout always has a checked-out item: undo everything.
+            raise RuntimeError(f"item {checkout['item_id']} has an open checkout"
+                               " but isn't checked out")
+        audit.record(audit.RETURN, checkout["item_id"], audit.for_whom(username, username),
+                     reason=f"moved to {new_department['name']}")
+        returned.append(items.get_item(checkout["item_id"]))
+    return sorted(returned, key=lambda i: (i["name"].lower(), i["asset_tag"].lower()))
+
+
 # --- Refusals (shared by the buttons and the actions) ----------------------
 
 def reset_refusal(user):
@@ -99,9 +128,8 @@ def checkouts_warning(username, count):
     """The part of the Deactivate question about items still checked out."""
     if not count:
         return ""
-    items = "1 item" if count == 1 else f"{count} items"
-    return (f" They have {items} checked out, which will stay checked out;"
-            " an admin can return them.")
+    items = "1 item is" if count == 1 else f"{count} items are"
+    return f" {items} checked out to this account."
 
 
 # --- Views -----------------------------------------------------------------
@@ -187,8 +215,9 @@ def deactivate(user_id):
             return redirect(url_for("admin.users"))
         audit.record_account(audit.DEACTIVATE_ACCOUNT, user_id,
                              **({"open_checkouts": count} if count else {}))
-    flash(f"Deactivated \"{user['username']}\". They have been logged out and can't log in."
-          + (f" {count} item{'s' if count != 1 else ''} still checked out to them." if count else ""))
+    flash(f"Deactivated \"{user['username']}\"."
+          + (f" {'1 item is' if count == 1 else f'{count} items are'} still checked out"
+             " to this account." if count else ""))
     return redirect(url_for("admin.users"))
 
 
@@ -207,7 +236,7 @@ def reactivate(user_id):
             flash(f"\"{user['username']}\" was just changed by someone else.")
             return redirect(url_for("admin.users"))
         audit.record_account(audit.REACTIVATE_ACCOUNT, user_id)
-    flash(f"Reactivated \"{user['username']}\". They can log in again.")
+    flash(f"Reactivated \"{user['username']}\".")
     return redirect(url_for("admin.users"))
 
 
@@ -224,19 +253,25 @@ def department(user_id):
         if new is None:
             errors["department_id"] = "Choose a department from the list."
         elif new["id"] == user["department_id"]:
-            flash(f"\"{user['username']}\" is already in {new['name']}. Nothing was changed.")
+            flash(f"\"{user['username']}\" is already in {new['name']}.")
             return redirect(url_for("admin.users"))
         else:
             db = get_db()
-            with db:
+            with db:  # the move and the returns: all of it, or none of it
                 if not change_department(user_id, user["department_id"], new["id"]):
                     db.rollback()
                     flash(f"\"{user['username']}\" was just changed by someone else. "
                           "Nothing was changed.")
                     return redirect(url_for("admin.users"))
+                returned = return_items_left_behind(user["username"], new)
                 audit.record_account(audit.CHANGE_DEPARTMENT, user_id,
-                                     department=f"{user['department_name']} → {new['name']}")
-            flash(f"Moved \"{user['username']}\" from {user['department_name']} to {new['name']}.")
+                                     department=f"{user['department_name']} → {new['name']}",
+                                     **({"items_returned": len(returned)} if returned else {}))
+            message = f"Moved \"{user['username']}\" from {user['department_name']} to {new['name']}."
+            if returned:
+                listed = ", ".join(f"{i['name']} ({i['asset_tag']})" for i in returned)
+                message += f" Returned: {listed}."
+            flash(message)
             return redirect(url_for("admin.users"))
 
     return render_template(

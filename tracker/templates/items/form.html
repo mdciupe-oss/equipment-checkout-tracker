@@ -11,10 +11,10 @@
     <p class="hint">The item will belong to your department ({{ g.user.department_name }}).</p>
   {% endif %}
   {% if retired %}
-    <p class="hint">This item is retired. Saving doesn't reactivate it: it stays retired until someone clicks Reactivate.</p>
+    <p class="hint">This item is retired. Saving doesn't reactivate it.</p>
   {% endif %}
   {% if locked %}
-    <p class="hint">This item is checked out. Only the condition can be changed until it's returned.</p>
+    <p class="hint">This item is checked out, so only its condition can be changed.</p>
   {% endif %}
   {% if g.user.role == "admin" %}
     <p class="hint">Categories and brands are kept on the <a href="{{ url_for('lists.index') }}">Lists</a> page.</p>

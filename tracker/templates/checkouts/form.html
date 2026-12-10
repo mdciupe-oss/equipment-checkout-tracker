@@ -2,7 +2,7 @@
 {% block title %}Check out{% endblock %}
 {% block content %}
   <h1>Check out {{ item.name }}</h1>
-  <p>Asset tag: {{ item.asset_tag }}</p>
+  <p>Asset tag: {{ item.asset_tag }}<br>Department: {{ item.department_name }}</p>
 
   {% if errors %}
     <p class="error" role="alert">Please fix the problems below.</p>
@@ -19,7 +19,7 @@
         <option value="{{ u.id }}"{% if u.id|string == data.borrower_id %} selected{% endif %}>{{ u.username }}</option>
       {% endfor %}
     </select>
-    {% if not users %}<p class="hint">This department has no active accounts to borrow it.</p>{% endif %}
+    {% if not users %}<p class="hint">{{ item.department_name }} has no active accounts to borrow this item.</p>{% endif %}
     {% if errors.borrower_id %}<p class="error">{{ errors.borrower_id }}</p>{% endif %}
 
     <label for="due_date">Due date <small>(up to {{ max_days }} days from today)</small></label>

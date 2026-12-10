@@ -13,11 +13,13 @@
       <p><strong>{{ user.username }} has {{ checkouts|length }} item{{ "s" if checkouts|length != 1 }} checked out:</strong></p>
       <ul>
         {% for c in checkouts %}
-          <li>{{ c.name }} ({{ c.asset_tag }}, {{ c.department_name }}), due {{ c.due_date }}</li>
+          <li>{{ c.name }} ({{ c.asset_tag }}), due {{ c.due_date }}</li>
         {% endfor %}
       </ul>
-      <p>They stay checked out. After the move, {{ user.username }} can no longer see or return
-         items of another department; an admin can return them.</p>
+      <p>Moving {{ user.username }} returns {{ "them" if checkouts|length != 1 else "it" }}.
+         {%- if checkouts|rejectattr("department_name", "equalto", user.department_name)|list %}
+           Items from the new department stay checked out.
+         {%- endif %}</p>
     </div>
   {% endif %}
 

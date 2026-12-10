@@ -240,8 +240,7 @@ def deactivate(kind, entry_id):
     if refusal:
         flash(refusal)
     elif set_active(kind, entry, False):
-        flash(f"Deactivated \"{entry['name']}\". It can no longer be chosen; "
-              "items that have it keep it.")
+        flash(f"Deactivated \"{entry['name']}\".")
     else:
         flash(f"\"{entry['name']}\" was just changed by someone else.")
     return redirect(url_for("lists.index"))
@@ -254,7 +253,7 @@ def reactivate(kind, entry_id):
     if entry["is_active"]:
         flash(f"\"{entry['name']}\" is already active.")
     elif set_active(kind, entry, True):
-        flash(f"Reactivated \"{entry['name']}\". It can be chosen again.")
+        flash(f"Reactivated \"{entry['name']}\".")
     else:
         flash(f"\"{entry['name']}\" was just changed by someone else.")
     return redirect(url_for("lists.index"))
