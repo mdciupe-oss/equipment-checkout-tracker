@@ -18,7 +18,7 @@
   {% for s in sections %}
     <h2 id="{{ s.kind }}">{{ s.plural }}</h2>
 
-    <form method="post" action="{{ url_for('lists.add', kind=s.kind) }}" class="filters" novalidate
+    <form method="post" action="{{ url_for('lists.add', kind=s.kind) }}" class="filters add-entry" novalidate
           data-unsaved-guard{% if s.error %} data-start-dirty{% endif %}>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label>New {{ s.label|lower }}
@@ -79,7 +79,7 @@
 
   <h2 id="departments">Departments</h2>
 
-  <form method="post" action="{{ url_for('lists.add_department') }}" class="filters" novalidate
+  <form method="post" action="{{ url_for('lists.add_department') }}" class="filters add-entry" novalidate
         data-unsaved-guard{% if department_error %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>New department

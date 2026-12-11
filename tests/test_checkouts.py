@@ -111,7 +111,7 @@ def test_checkout_form_opens_with_unsaved_changes_guard(app, alice):
 
     assert response.status_code == 200
     assert b"Library Laptop" in response.data
-    assert b"data-unsaved-guard" in response.data
+    assert b"novalidate data-unsaved-guard" in response.data
 
 
 @pytest.mark.parametrize("borrower_id", [

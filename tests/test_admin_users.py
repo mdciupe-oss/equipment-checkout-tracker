@@ -176,7 +176,7 @@ def test_new_account_form(app, dana):
         assert f">{name}</option>" in page
     [username_field] = [line for line in page.splitlines() if 'id="username"' in line]
     assert " autofocus" in username_field and " required" in username_field
-    assert "data-disable-until-complete" in page and "data-unsaved-guard" in page
+    assert "data-disable-until-complete" in page and "novalidate data-unsaved-guard" in page
     assert 'type="password"' not in page  # the admin never chooses the password
 
 
@@ -523,9 +523,11 @@ def test_change_department(app, dana, alice, browser):
 def test_department_page(app, dana, alice):
     page = dana.get(f"/admin/users/{account(app, 'alice')['id']}/department").text
 
-    assert "<h1>Change the department of alice</h1>" in page
+    assert "<h1>Change department: alice</h1>" in page
+    assert "Now in" not in page  # the dropdown starts on it
+    assert '<label for="department_id">Department</label>' in page
     assert f'<option value="{department_id(app, "Library")}" selected>Library</option>' in page
-    assert "data-disable-until-changed" in page and "data-unsaved-guard" in page
+    assert "data-disable-until-changed" in page and "novalidate data-unsaved-guard" in page
     assert 'class="warning"' not in page
 
 

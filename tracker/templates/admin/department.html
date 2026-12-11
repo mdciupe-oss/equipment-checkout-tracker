@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Change department{% endblock %}
 {% block content %}
-  <h1>Change the department of {{ user.username }}</h1>
-  <p>Now in: {{ user.department_name }}</p>
+  <h1>Change department: {{ user.username }}</h1>
 
   {% if errors %}
     <p class="error" role="alert">Please fix the problems below.</p>
@@ -25,7 +24,8 @@
 
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <label for="department_id">New department</label>
+    {# Starts on the current department; Save waits until another one is chosen. #}
+    <label for="department_id">Department</label>
     <select id="department_id" name="department_id" required>
       {% for d in departments %}
         <option value="{{ d.id }}"{% if d.id|string == data.department_id %} selected{% endif %}>{{ d.name }}</option>

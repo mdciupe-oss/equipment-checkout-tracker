@@ -45,6 +45,7 @@
     form.addEventListener("input", updateButtons);
     form.addEventListener("change", updateButtons);
     updateButtons();
+    form.setAttribute("data-buttons-ready", ""); // ends the greyed-out look (base.html)
 
     // Coming back with the Back button can restore typed values.
     window.addEventListener("pageshow", function () {

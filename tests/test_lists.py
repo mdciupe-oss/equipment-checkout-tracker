@@ -176,6 +176,15 @@ def test_equipment_list_is_sorted_by_brand_and_name_as_shown(app, alice, dana):
                      ("Dell Latitude laptop", "LIB-000"), ("Dell Latitude laptop", "LIB-001")]
 
 
+def test_add_button_sits_next_to_the_name_field(dana):
+    """Checked in headless Edge: Add is about 6px from the field. Here: the
+    three Add forms use that style."""
+    page = dana.get("/admin/lists/").text
+
+    assert page.count('class="filters add-entry"') == 3  # categories, brands, departments
+    assert ".add-entry { gap: .4rem; }" in page
+
+
 def test_checked_out_page_shows_the_brand_with_the_name_and_sorts_by_it(app, alice, dana):
     for brand in ("Dell", "Apple"):
         add_entry(dana, "brands", brand)
@@ -423,7 +432,7 @@ def test_rename_page(app, alice, dana):
 
     assert '<h1>Rename category "Laptop"</h1>' in html.unescape(page)
     assert "1 item will show the new name." in page
-    assert "data-disable-until-changed" in page and "data-unsaved-guard" in page
+    assert "data-disable-until-changed" in page and "novalidate data-unsaved-guard" in page
 
 
 @pytest.mark.parametrize("name, message", [

@@ -18,7 +18,7 @@ def add_item(client):
 def test_add_form_has_unsaved_changes_guard(client):
     response = client.get("/items/new")
 
-    assert b"data-unsaved-guard" in response.data
+    assert b"novalidate data-unsaved-guard" in response.data
     assert b"data-start-dirty" not in response.data
     assert b"unsaved_changes.js" in response.data
 
@@ -28,7 +28,7 @@ def test_edit_form_has_unsaved_changes_guard(client):
 
     response = client.get("/items/1/edit")
 
-    assert b"data-unsaved-guard" in response.data
+    assert b"novalidate data-unsaved-guard" in response.data
     assert b"data-start-dirty" not in response.data
 
 

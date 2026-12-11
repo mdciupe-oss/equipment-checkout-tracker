@@ -4,7 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · Equipment Checkout Tracker</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}" type="image/svg+xml">
+  {# Lets the CSS below grey out buttons before the scripts at the end of the page run. #}
+  <script>document.documentElement.classList.add("js");</script>
   <style>
+    /* Room for the scrollbar on every page, so short and long pages line up. */
+    html { scrollbar-gutter: stable; }
     body { font-family: system-ui, sans-serif; max-width: 72rem; margin: 0 auto; padding: 1rem; }
     nav { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;
           padding-bottom: .75rem; border-bottom: 1px solid #ccc; }
@@ -21,6 +26,8 @@
     .filters label { margin: 0; }
     .filters input, .filters select { display: block; box-sizing: border-box; width: 13rem; margin-top: .2rem; }
     .filters > .actions { margin: 0; }
+    /* Lists page: a new name and its Add button, close together. */
+    .add-entry { gap: .4rem; }
     .pages { margin-top: 1rem; }
     .nowrap { white-space: nowrap; }
     td.details { width: 18rem; }
@@ -45,6 +52,11 @@
     td.actions button, td .actions .button, td .actions button { min-width: 4.6rem; padding: .25rem .45rem; }
     .button:hover, .actions button:hover:enabled { background: #e4e4e4; }
     .actions button:disabled { color: #aaa; background: #fafafa; border-color: #ddd; cursor: not-allowed; }
+    /* A guarded form's Save/Add button waits for a change or a complete form.
+       Until the script has set it (a moment after the page shows), it looks
+       greyed out, so it doesn't flash enabled first. */
+    .js form[data-unsaved-guard]:not([data-buttons-ready]) .actions button[type=submit] {
+      color: #aaa; background: #fafafa; border-color: #ddd; }
     .table-scroll { overflow-x: auto; }
     .table-scroll th { white-space: nowrap; }
     tr.retired td { color: #777; }
