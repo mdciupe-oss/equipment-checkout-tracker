@@ -273,7 +273,7 @@ def is_safe_next(target):
 @bp.route("/login", methods=["GET", "POST"])
 def login():
     if g.user is not None:
-        return redirect(url_for("items.index"))
+        return redirect(url_for("home"))
 
     next_url = request.values.get("next", "")
     error = None
@@ -296,7 +296,7 @@ def login():
             session["session_version"] = user["session_version"]
             if user["must_change_password"]:
                 return redirect(url_for("auth.change_password"))
-            return redirect(next_url if is_safe_next(next_url) else url_for("items.index"))
+            return redirect(next_url if is_safe_next(next_url) else url_for("home"))
 
     # The username is not filled in again: we don't say which part was wrong.
     return render_template(
@@ -347,7 +347,7 @@ def change_password():
                 audit.record_account(audit.CHANGE_PASSWORD, g.user["id"],
                                      **({"after": "reset"} if g.user["must_change_password"] else {}))
             flash("Your password was changed. You were logged out on your other devices.")
-            return redirect(url_for("items.index"))
+            return redirect(url_for("home"))
 
     return render_template(
         "auth/password.html", errors=errors, min_length=MIN_PASSWORD_LENGTH,

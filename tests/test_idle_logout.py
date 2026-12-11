@@ -136,17 +136,17 @@ def test_only_logged_in_pages_run_the_idle_script(client, make_user):
 
 # --- Login is only for people who aren't logged in -----------------------------
 
-def test_logged_in_user_is_sent_from_login_page_to_equipment(user):
+def test_logged_in_user_is_sent_from_login_page_home(user):
     response = user.get("/auth/login")
 
     assert response.status_code == 302
-    assert response.headers["Location"] == "/items/"
+    assert response.headers["Location"] == "/"
 
 
 # --- Actions that can't be opened as a page ------------------------------------
 
 @pytest.mark.parametrize("action", ["retire", "reactivate", "return"])
-def test_login_after_a_refused_action_leads_to_equipment(client, make_user, action):
+def test_login_after_a_refused_action_leads_home(client, make_user, action):
     make_user()
     login_url = client.post(f"/items/1/{action}").headers["Location"]
     assert login_url == "/auth/login"
@@ -155,4 +155,4 @@ def test_login_after_a_refused_action_leads_to_equipment(client, make_user, acti
                            follow_redirects=True)
 
     assert response.status_code == 200
-    assert response.request.path == "/items/"
+    assert response.request.path == "/"  # the action can't be repeated, so: Home

@@ -73,7 +73,7 @@ def create_app(test_config=None, instance_path=None):
         if g.user is None and request.blueprint in auth.PROTECTED_BLUEPRINTS:
             return auth.redirect_to_login()
         if g.user is not None and request.blueprint == auth.bp.name:
-            return redirect(url_for("items.index"))  # already logged in
+            return redirect(url_for("home"))  # already logged in
         return render_template("errors/csrf.html"), 400
 
     app.register_blueprint(items.bp)
@@ -88,7 +88,8 @@ def create_app(test_config=None, instance_path=None):
 
     @app.route("/")
     def home():
-        return render_template("home.html")
+        """Logged in: a dashboard (where logging in leads). Otherwise: what the app is."""
+        return render_template("home.html", dash=checkouts.dashboard() if g.user else None)
 
     @app.context_processor
     def demo_logins():

@@ -24,7 +24,7 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 
 ## Highlights
 
-- **615 automated tests** (pytest). For the important rules, each test was confirmed to fail
+- **641 automated tests** (pytest). For the important rules, each test was confirmed to fail
   when its rule is deliberately broken.
 - **Deployed on Replit:** a Reserved VM with secrets management, and demo data rebuilt
   automatically on every start.
@@ -33,6 +33,11 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 - **Audit log** that the database itself protects from changes.
 
 ## Features
+
+**Home**
+
+- After logging in: what is checked out to you, with overdue items flagged. Admins also see how
+  many items are available, checked out and overdue.
 
 **Equipment**
 
@@ -60,7 +65,7 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 
 **Admin pages**
 
-- Users: create accounts, reset passwords, deactivate and reactivate accounts, change a user's
+- Users: create and rename accounts, reset passwords, deactivate and reactivate accounts, change a user's
   department. Moving someone returns what they have checked out in their old department, so their
   colleagues there can use it again; the page lists those items first. Deactivating an account
   returns everything checked out to it.
@@ -72,7 +77,8 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 
 - Every form is protected against cross-site request forgery.
 - Pages aren't kept by the browser, so Back never shows equipment data after logging out,
-  or a filled-in password after logging in.
+  or a filled-in password after logging in. Back or refresh after a rejected form never asks
+  to send it again.
 - Leaving a form with unsaved changes asks first; Return, Retire, Reactivate, Deactivate and
   Delete ask for confirmation, naming what they act on.
 - Buttons for actions that aren't allowed are greyed out, with the reason shown on hover.
@@ -114,7 +120,7 @@ checkouts ended automatically; account changes and password resets; and every ch
 
 ## Tests
 
-615 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
+641 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
 
 - **Refusals:** every rule is tested from both sides, including requests sent directly instead of
   through the page (another department's item, a missing CSRF token, an action behind a greyed-out button).

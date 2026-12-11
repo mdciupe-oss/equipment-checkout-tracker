@@ -79,9 +79,9 @@ def test_back_to_equipment_after_logging_out_shows_login(logged_in):
     assert logged_in.get("/items/").headers["Location"].startswith("/auth/login")
 
 
-def test_back_to_login_page_after_logging_in_leads_to_equipment(logged_in):
+def test_back_to_login_page_after_logging_in_leads_home(logged_in):
     """What Back does once the page isn't stored: it asks for it again."""
-    assert logged_in.get("/auth/login").headers["Location"] == "/items/"
+    assert logged_in.get("/auth/login").headers["Location"] == "/"
 
 
 def test_home_page_is_public(client):
@@ -118,7 +118,7 @@ def test_log_in_shows_who_you_are(client, make_user):
 
     response = log_in(client, follow_redirects=True)
 
-    assert response.request.path == "/items/"
+    assert response.request.path == "/"  # the Home dashboard
     assert b"alice (Library)" in response.data
     assert b"Log out" in response.data
 
@@ -163,7 +163,7 @@ def test_login_ignores_offsite_next(client, make_user, evil_next):
         "username": TEST_USERNAME, "password": TEST_PASSWORD, "next": evil_next,
     })
 
-    assert response.headers["Location"] == "/items/"
+    assert response.headers["Location"] == "/"
 
 
 # --- Wrong password and other login failures ----------------------------------

@@ -142,7 +142,9 @@ def render_index(errors=None, typed=None, status=200):
     return render_template("lists/index.html", sections=sections, departments=departments,
                            department_error=(errors or {}).get("departments"),
                            department_typed=(typed or {}).get("departments", ""),
-                           max_length=MAX_NAME_LENGTH), status
+                           max_length=MAX_NAME_LENGTH,
+                           # The Add forms send to addresses that only take forms.
+                           after_post_url=url_for("lists.index")), status
 
 
 def items_note(count):

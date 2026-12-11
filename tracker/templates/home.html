@@ -1,11 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Home{% endblock %}
 {% block content %}
-  <h1>Equipment Checkout Tracker</h1>
-  {% if g.user %}
-    <p><a href="{{ url_for('items.index') }}">View equipment</a></p>
+  {% if dash %}
+    <h1>Home</h1>
+    {% if dash.mine %}
+      <p>Checked out to you:</p>
+      <table class="mine">
+        <thead><tr><th>Item</th><th>Asset tag</th><th>Due date</th></tr></thead>
+        <tbody>
+          {% for c in dash.mine %}
+            <tr{% if c.overdue %} class="overdue"{% endif %}>
+              <td>{% if c.brand %}{{ c.brand }} {% endif %}{{ c.name }}</td>
+              <td class="nowrap">{{ c.asset_tag }}</td>
+              <td>{{ c.due_date }}{% if c.overdue %} <span class="badge-overdue">Overdue</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>Nothing is checked out to you.</p>
+    {% endif %}
+
+    {% if dash.counts %}
+      {% set n = dash.counts %}
+      <p class="summary">All departments:
+        <a href="{{ url_for('items.index') }}">{{ n.available }} available</a> ·
+        <a href="{{ url_for('checkouts.index') }}">{{ n.checked_out }} checked out</a> ·
+        <a href="{{ url_for('checkouts.index') }}"{% if n.overdue %} class="summary-overdue"{% endif %}>{{ n.overdue }} overdue</a></p>
+    {% endif %}
   {% else %}
-    <p><a href="{{ url_for('auth.login') }}">Log in</a> to manage equipment.
-       No account yet? Ask an administrator to create one.</p>
+    <h1>Equipment Checkout Tracker</h1>
+    <p>Keeps track of each department's shared equipment.</p>
+    <p><a class="button" href="{{ url_for('auth.login') }}">Log in</a></p>
+    <p class="hint">No account yet? Ask an administrator to create one.</p>
   {% endif %}
 {% endblock %}

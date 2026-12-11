@@ -187,11 +187,11 @@ def test_refused_form_when_logged_out_leads_to_login(client):
     assert response.headers["Location"] == "/auth/login?next=/items/new"
 
 
-def test_old_login_page_when_already_logged_in_leads_to_equipment(logged_in, app):
+def test_old_login_page_when_already_logged_in_leads_home(logged_in, app):
     response = logged_in.post("/auth/login", data={"csrf_token": "from-before-logging-in"})
 
     assert response.status_code == 302
-    assert response.headers["Location"] == "/items/"
+    assert response.headers["Location"] == "/"
     assert user_count(app) == 1
 
 

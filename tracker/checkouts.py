@@ -39,6 +39,26 @@ def list_open_checkouts(department_id=None):
     ).fetchall()
 
 
+def dashboard():
+    """What the Home page shows a logged-in user: what is checked out to them.
+    Admins also get counts for every department (counts is None for others)."""
+    open_checkouts = [{**dict(row), "overdue": dates.is_overdue(row["due_date"])}
+                      for row in list_open_checkouts()]
+    counts = None
+    if g.user["role"] == "admin":
+        scope, params = item_scope()
+        counts = {
+            "available": get_db().execute(
+                f"SELECT COUNT(*) FROM equipment_item WHERE {scope} AND status = ?",
+                [*params, STATUS_AVAILABLE],
+            ).fetchone()[0],
+            "checked_out": len(open_checkouts),
+            "overdue": sum(c["overdue"] for c in open_checkouts),
+        }
+    return {"mine": [c for c in open_checkouts if c["borrower"] == g.user["username"]],
+            "counts": counts}
+
+
 def check_out_item(item_id, borrower, due_date):
     """borrower is a username. Returns False, changing nothing, if the item
     is no longer available."""

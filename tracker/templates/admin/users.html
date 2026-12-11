@@ -43,6 +43,12 @@
                                "Reset the password of " ~ who ~ "? The account will be logged out.") }}
               {% endif %}
 
+              {% if u.rename_refusal %}
+                {{ disabled("Rename", u.rename_refusal) }}
+              {% else %}
+                <a class="button" href="{{ url_for('admin.rename', user_id=u.id) }}">Rename</a>
+              {% endif %}
+
               <a class="button" href="{{ url_for('admin.department', user_id=u.id) }}">Change department</a>
 
               {% if not u.is_active %}

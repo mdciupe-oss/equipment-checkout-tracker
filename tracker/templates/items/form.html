@@ -7,6 +7,7 @@
     <p class="error" role="alert">Please fix the problems below.</p>
   {% endif %}
 
+  <div class="hints">
   {% if submit_label == "Add item" and g.user.role == "admin" %}
     <p class="hint">The item will belong to your department ({{ g.user.department_name }}).</p>
   {% endif %}
@@ -21,11 +22,13 @@
   {% else %}
     <p class="hint">Missing a category or brand? Ask an administrator to add it.</p>
   {% endif %}
+  </div>
 
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="name">Name</label>
-    <input id="name" name="name" value="{{ data.name }}" maxlength="{{ max_name }}" required{% if locked %} readonly{% endif %}>
+    <input id="name" name="name" value="{{ data.name }}" maxlength="{{ max_name }}" required
+           {%- if locked %} readonly{% endif %}{% if submit_label == "Add item" %} autofocus{% endif %}>
     {% if errors.name %}<p class="error">{{ errors.name }}</p>{% endif %}
 
     {# A dropdown can't be read-only, so a locked one is shown as a read-only text field. #}

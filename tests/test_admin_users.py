@@ -343,11 +343,13 @@ def test_buttons_depend_on_the_account(app, dana, alice, make_user):
     page = dana.get("/admin/users/").text
 
     assert row_buttons(page, "alice") == {
-        "Reset password": None, "Change department": None, "Deactivate": None}
+        "Reset password": None, "Rename": None, "Change department": None, "Deactivate": None}
     assert row_buttons(page, "gone") == {
-        "Reset password": '&#34;gone&#34; is inactive.', "Change department": None, "Reactivate": None}
+        "Reset password": '&#34;gone&#34; is inactive.', "Rename": None, "Change department": None,
+        "Reactivate": None}
     assert row_buttons(page, "dana") == {
-        "Reset password": "Use Change password for your own account.", "Change department": None,
+        "Reset password": "Use Change password for your own account.",
+        "Rename": "You can&#39;t rename your own account.", "Change department": None,
         "Deactivate": "You can&#39;t deactivate your own account."}
 
 
@@ -412,6 +414,107 @@ def test_account_is_not_deactivated_if_it_cannot_be_recorded(app, dana, alice):
         dana.post(f"/admin/users/{account(app, 'alice')['id']}/deactivate")
 
     assert account(app, "alice")["is_active"] == 1
+
+
+# --- Renaming ------------------------------------------------------------------------
+
+def rename(admin, user_id, username, **kwargs):
+    return admin.post(f"/admin/users/{user_id}/rename", data={"username": username}, **kwargs)
+
+
+def test_rename_page(app, dana, alice):
+    page = dana.get(f"/admin/users/{account(app, 'alice')['id']}/rename").text
+
+    assert "<h1>Rename account: alice</h1>" in page
+    assert 'value="alice" maxlength="40"' in page
+    assert "novalidate data-unsaved-guard" in page and "data-disable-until-changed" in page
+
+
+def test_renamed_user_logs_in_with_the_new_name_and_same_password(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+
+    response = rename(dana, alice_id, "alicia", follow_redirects=True)
+
+    assert said(response) == 'Renamed "alice" to "alicia".'
+    assert account(app, "alicia")["id"] == alice_id and account(app, "alice") is None
+    assert can_log_in(app, "alicia") and not can_log_in(app, "alice")
+    assert is_logged_in(alice)  # a browser already logged in stays logged in
+    assert "alicia (Library)" in alice.get("/items/").text
+    assert log(app)[-1] == {"username": "dana", "action": "Rename account", "target_username": "alicia",
+                            "department": "Library", "details": "username: alice → alicia"}
+
+
+def test_checkouts_follow_the_renamed_account(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+
+    rename(dana, alice_id, "alicia")
+
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "alicia"}]
+    assert alice.post(f"/items/{run_item_id(alice, 'LIB-001')}/return").status_code == 302
+    assert open_checkouts(app) == []  # the borrower could still return it
+
+
+def test_only_the_capitals_can_be_changed(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+
+    response = rename(dana, alice_id, "Alice", follow_redirects=True)
+
+    assert said(response) == 'Renamed "alice" to "Alice".'
+    assert account(app, "Alice")["username"] == "Alice"
+
+
+@pytest.mark.parametrize("username, message", [
+    pytest.param("", "Username is required.", id="missing"),
+    pytest.param("   ", "Username is required.", id="blank"),
+    pytest.param("x" * 41, "Username can be at most 40 characters.", id="too-long"),
+    pytest.param("BOB", 'Username "BOB" is already taken.', id="taken-other-case"),
+])
+def test_invalid_rename_is_rejected(app, dana, alice, make_user, username, message):
+    make_user("bob")
+    before = accounts(app)
+
+    response = rename(dana, account(app, "alice")["id"], username)
+
+    assert response.status_code == 400
+    assert message in text(response)
+    assert "data-start-dirty" in response.text
+    assert accounts(app) == before
+    assert all(e["action"] != "Rename account" for e in log(app))
+
+
+def test_saving_the_same_name_changes_nothing(app, dana, alice):
+    response = rename(dana, account(app, "alice")["id"], "alice")
+
+    assert response.headers["Location"] == "/admin/users/"
+    assert all(e["action"] != "Rename account" for e in log(app))
+
+
+def test_admin_cannot_rename_themselves(app, dana):
+    response = rename(dana, account(app, "dana")["id"], "danielle", follow_redirects=True)
+
+    assert "You can't rename your own account." in said(response)
+    assert account(app, "dana") is not None
+
+
+def test_regular_user_cannot_rename(app, alice, make_user):
+    bob_id = make_user("bob")
+
+    assert rename(alice, bob_id, "robert").status_code == 403
+    assert account(app, "bob") is not None
+
+
+def test_nothing_is_renamed_if_it_cannot_be_recorded(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+    run(app, "CREATE TRIGGER fail BEFORE INSERT ON audit_log WHEN NEW.action = 'Rename account'"
+             " BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+
+    with pytest.raises(Exception, match="simulated failure"):
+        rename(dana, alice_id, "alicia")
+
+    assert account(app, "alice")["id"] == alice_id
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "alice"}]
 
 
 # --- Open checkouts when deactivating -----------------------------------------------

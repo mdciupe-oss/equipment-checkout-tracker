@@ -20,7 +20,7 @@
 [ ] An admin can reset a user's password; the user must choose a new one at the next login.
 [ ] Category is required and chosen from a list that includes "Other"; Brand is optional and chosen from a list.
 [ ] Only an admin can add, rename, or deactivate categories and brands; an entry in use is never deleted.
-[ ] A logged-in user who opens the login page is taken to the equipment list.
+[ ] A logged-in user who opens the login page is taken to the Home page.
 [ ] After logging out, the browser's Back button never shows a page with equipment data; pages are not stored by the browser.
 [ ] After logging in, pressing Back never shows a filled-in username or password.
 [ ] Log out works even from a page that was open for a long time.
@@ -38,3 +38,5 @@
 [ ] The demo starts with sample data (two departments, equipment, checkouts including one overdue) and shows a demo user and a demo admin login; their passwords can't be changed or reset and they can't be deactivated. Each start of the demo begins with fresh demo data; demo mode never changes a database it didn't create.
 [ ] The Equipment, Checked out, and Audit pages show an item's brand before its name; the equipment list is sorted that way. The audit log shows the brand the item had at the time.
 [ ] The audit log can be filtered by user (who acted, or whose account was changed), action, and item; the item search matches the name, brand, asset tag, or list entry.
+[ ] After logging in, the Home page shows what is checked out to the user, with overdue items flagged; an admin also sees how many items are available, checked out, and overdue in every department.
+[ ] An admin can rename an account, except their own; the user logs in with the new username and the same password, keeps their checkouts, and the rename is recorded in the audit log.

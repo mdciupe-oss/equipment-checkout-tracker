@@ -48,7 +48,7 @@ def text(response):
 def logged_in_as(app, username):
     client = app.test_client()
     response = log_in(client, username, demo.DEMO_PASSWORDS[username])
-    assert response.status_code == 302 and response.headers["Location"] == "/items/"
+    assert response.status_code == 302 and response.headers["Location"] == "/"  # Home
     return client
 
 
@@ -357,7 +357,19 @@ def test_users_page_greys_out_those_buttons_for_demo_accounts(demo_app):
 
     assert f"/admin/users/{target}/reset-password" not in page
     assert f"/admin/users/{target}/deactivate" not in page
+    assert f"/admin/users/{target}/rename" not in page
     assert demo.PROTECTED_MESSAGE in page
+
+
+def test_demo_accounts_cannot_be_renamed(demo_app):
+    client = logged_in_as(demo_app, demo.DEMO_ADMIN)
+    target = user_id(demo_app, demo.DEMO_USER)
+
+    response = client.post(f"/admin/users/{target}/rename", data={"username": "someone"},
+                           follow_redirects=True)
+
+    assert demo.PROTECTED_MESSAGE in text(response)
+    assert user_id(demo_app, demo.DEMO_USER) == target  # still called demo-user
 
 
 def test_other_accounts_are_managed_as_usual_in_demo_mode(demo_app):

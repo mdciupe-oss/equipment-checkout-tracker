@@ -66,6 +66,18 @@ def change_department(user_id, old_id, new_id):
     ).rowcount == 1
 
 
+def rename_account(user_id, old, new):
+    """Returns False, changing nothing, if someone changed it meanwhile.
+    Checkouts name their borrower by username, so they follow the account:
+    the person can still return what they have. The caller commits."""
+    db = get_db()
+    if db.execute("UPDATE user_account SET username = ? WHERE id = ? AND username = ?",
+                  (new, user_id, old)).rowcount != 1:
+        return False
+    db.execute("UPDATE checkout SET borrower = ? WHERE borrower = ?", (new, old))
+    return True
+
+
 def return_items_left_behind(username, new_department):
     """When someone moves: return what they have checked out from other
     departments, which they could no longer see or return. The caller commits.
@@ -126,6 +138,26 @@ def deactivate_refusal(user):
     return None
 
 
+def rename_refusal(user):
+    if user["id"] == g.user["id"]:
+        return "You can't rename your own account."
+    if demo.is_protected(user):
+        return demo.PROTECTED_MESSAGE
+    return None
+
+
+def validate_username(username, user):
+    """Error message for a new username of this account, or None."""
+    if not username:
+        return "Username is required."
+    if len(username) > auth.MAX_USERNAME_LENGTH:
+        return f"Username can be at most {auth.MAX_USERNAME_LENGTH} characters."
+    other = auth.get_user_by_username(username)  # ignores capitals
+    if other is not None and other["id"] != user["id"]:
+        return f"Username \"{username}\" is already taken."
+    return None
+
+
 def reactivate_refusal(user):
     if user["is_active"]:
         return f"\"{user['username']}\" is already active."
@@ -155,6 +187,7 @@ def users():
     rows = [{**dict(u),
              "reset_refusal": reset_refusal(u),
              "deactivate_refusal": deactivate_refusal(u),
+             "rename_refusal": rename_refusal(u),
              "checkouts_warning": checkouts_warning(u["username"], u["open_checkouts"]),
              "temp_expired": passwords.temporary_password_expired(u, auth.now())}
             for u in list_users()]
@@ -165,7 +198,9 @@ def show_temporary_password(user, password, expires, created):
     """Shown on this page only: not stored, not put in a cookie, not cached."""
     response = make_response(render_template(
         "admin/temporary_password.html", user=user, password=password,
-        expires=expires, created=created))
+        expires=expires, created=created,
+        # Back or refresh shows the Users page: the password is shown once.
+        after_post_url=url_for("admin.users")))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -253,6 +288,47 @@ def reactivate(user_id):
         audit.record_account(audit.REACTIVATE_ACCOUNT, user_id)
     flash(f"Reactivated \"{user['username']}\".")
     return redirect(url_for("admin.users"))
+
+
+@bp.route("/users/<int:user_id>/rename", methods=["GET", "POST"])
+def rename(user_id):
+    user = get_user_or_404(user_id)
+    refusal = rename_refusal(user)
+    if refusal:
+        flash(refusal)
+        return redirect(url_for("admin.users"))
+
+    username = user["username"]
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        if username == user["username"]:
+            return redirect(url_for("admin.users"))  # nothing to change
+        error = validate_username(username, user)
+        if not error:
+            db = get_db()
+            try:
+                with db:  # the account and its checkouts: all of it, or none of it
+                    if not rename_account(user_id, user["username"], username):
+                        db.rollback()
+                        flash(f"\"{user['username']}\" was just changed by someone else. "
+                              "Nothing was changed.")
+                        return redirect(url_for("admin.users"))
+                    audit.record_account(audit.RENAME_ACCOUNT, user_id,
+                                         username=f"{user['username']} → {username}")
+            except sqlite3.IntegrityError:
+                # Someone took the same username at that very moment.
+                if auth.get_user_by_username(username) is None:
+                    raise
+                error = f"Username \"{username}\" is already taken."
+            else:
+                flash(f"Renamed \"{user['username']}\" to \"{username}\".")
+                return redirect(url_for("admin.users"))
+
+    return render_template(
+        "admin/rename.html", user=user, username=username, error=error,
+        max_length=auth.MAX_USERNAME_LENGTH,
+    ), (400 if error else 200)
 
 
 @bp.route("/users/<int:user_id>/department", methods=["GET", "POST"])

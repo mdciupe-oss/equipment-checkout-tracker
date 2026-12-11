@@ -107,7 +107,7 @@ def test_change_password(app, browser):
 
     response = change(alice, follow_redirects=True)
 
-    assert response.request.path == "/items/"
+    assert response.request.path == "/"
     assert "Your password was changed." in flashes(response)
     assert is_logged_in(alice)  # this browser stays logged in
     assert can_log_in(app, "alice", NEW_PASSWORD)

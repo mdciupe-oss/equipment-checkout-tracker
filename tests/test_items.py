@@ -103,8 +103,23 @@ def test_form_stops_typing_at_the_limits(client):
     since a request can skip the form."""
     page = client.get("/items/new").text
 
-    assert '<input id="name" name="name" value="" maxlength="60" required>' in page
+    assert '<input id="name" name="name" value="" maxlength="60" required autofocus>' in page
     assert '<input id="asset_tag" name="asset_tag" value="" maxlength="20" required>' in page
+
+
+def test_add_form_starts_in_the_name_field_and_edit_does_not(client):
+    client.post("/items/new", data=valid_item())
+
+    assert '<input id="name" name="name" value="" maxlength="60" required autofocus>' \
+        in client.get("/items/new").text
+    assert "autofocus" not in client.get("/items/1/edit").text
+
+
+def test_hints_on_the_form_are_one_short_block(client):
+    page = client.get("/items/new").text
+
+    hints = page.split('<div class="hints">')[1].split("</div>")[0]
+    assert "Missing a category or brand?" in hints
 
 
 def test_rejected_form_keeps_entered_values(client):
