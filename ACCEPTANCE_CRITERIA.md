@@ -1,7 +1,7 @@
 [ ] A visitor who is not logged in cannot see or change any equipment or checkout.
 [ ] A user can log in and log out. Only an admin can create accounts. Passwords are stored hashed, never as plain text.
 [ ] A regular user sees only their own department's equipment and checkouts; an admin sees every department's.
-[ ] Adding an item with a missing name, a duplicate asset tag, or no category chosen is rejected with a clear message.
+[ ] Adding an item with a missing name, a duplicate asset tag, or no category chosen is rejected with a clear message. A name can be up to 60 characters and an asset tag up to 20.
 [ ] Checking out an item marks it unavailable and records the borrower and due date.
 [ ] A retired item can be reactivated, and it becomes available again.
 [ ] Leaving the add or edit form with unsaved changes shows a warning first.
@@ -36,3 +36,5 @@
 [ ] Renaming a category or brand renames it on every item that uses it; a deactivated entry stays on its items but can't be chosen for others. Every list change is recorded in the audit log.
 [ ] An admin can add and rename departments; a department with accounts or equipment can't be deleted.
 [ ] The demo starts with sample data (two departments, equipment, checkouts including one overdue) and shows a demo user and a demo admin login; their passwords can't be changed or reset and they can't be deactivated. Each start of the demo begins with fresh demo data; demo mode never changes a database it didn't create.
+[ ] The Equipment, Checked out, and Audit pages show an item's brand before its name; the equipment list is sorted that way. The audit log shows the brand the item had at the time.
+[ ] The audit log can be filtered by user (who acted, or whose account was changed), action, and item; the item search matches the name, brand, asset tag, or list entry.

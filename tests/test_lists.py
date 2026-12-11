@@ -160,6 +160,69 @@ def test_brand_must_be_an_active_list_entry(app, alice, dana, brand):
     assert item(app) is None
 
 
+def test_equipment_list_is_sorted_by_brand_and_name_as_shown(app, alice, dana):
+    for brand in ("Dell", "Apple"):
+        add_entry(dana, "brands", brand)
+    for name, brand, tag in (("Latitude laptop", "Dell", "LIB-001"), ("book cart", "", "LIB-002"),
+                             ("iPad", "Apple", "LIB-003"), ("Camera", "", "LIB-004"),
+                             ("Latitude laptop", "Dell", "LIB-000")):
+        alice.post("/items/new", data={"name": name, "category": "Laptop", "brand": brand,
+                                       "asset_tag": tag, "condition": "Good"})
+
+    body = alice.get("/items/").text.split("<tbody>")[1]
+
+    shown = re.findall(r"<tr[^>]*>\s*<td>(.*?)</td>.*?<td class=\"nowrap\">(.*?)</td>", body, re.S)
+    assert shown == [("Apple iPad", "LIB-003"), ("book cart", "LIB-002"), ("Camera", "LIB-004"),
+                     ("Dell Latitude laptop", "LIB-000"), ("Dell Latitude laptop", "LIB-001")]
+
+
+def test_checked_out_page_shows_the_brand_with_the_name_and_sorts_by_it(app, alice, dana):
+    for brand in ("Dell", "Apple"):
+        add_entry(dana, "brands", brand)
+    for name, brand, tag in (("Latitude laptop", "Dell", "LIB-001"), ("book cart", "", "LIB-002"),
+                             ("iPad", "Apple", "LIB-003")):
+        alice.post("/items/new", data={"name": name, "category": "Laptop", "brand": brand,
+                                       "asset_tag": tag, "condition": "Good"})
+    alice_id = run(app, "SELECT id FROM user_account WHERE username = 'alice'")[0]["id"]
+    for tag in ("LIB-001", "LIB-002", "LIB-003"):  # all due the same day
+        alice.post(f"/items/{item(app, tag)['id']}/checkout",
+                   data={"borrower_id": alice_id, "due_date": "2026-12-15"})
+
+    body = alice.get("/checkouts/").text.split("<tbody>")[1]
+
+    shown = re.findall(r"<tr[^>]*>\s*<td>(.*?)</td>\s*<td class=\"nowrap\">(.*?)</td>", body, re.S)
+    assert shown == [("Apple iPad", "LIB-003"), ("book cart", "LIB-002"),
+                     ("Dell Latitude laptop", "LIB-001")]
+
+
+def test_check_out_heading_names_the_item_with_its_brand(app, alice, dana):
+    add_entry(dana, "brands", "Dell")
+    add_item(alice, "LIB-001", brand="Dell")
+    add_item(alice, "LIB-002")
+
+    with_brand = alice.get(f"/items/{item(app, 'LIB-001')['id']}/checkout").text
+    without = alice.get(f"/items/{item(app, 'LIB-002')['id']}/checkout").text
+
+    assert "<h1>Check out: Dell Item LIB-001</h1>" in with_brand
+    assert "<h1>Check out: Item LIB-002</h1>" in without
+
+
+def test_audit_log_shows_the_brand_of_that_moment_and_finds_it(app, alice, dana):
+    add_entry(dana, "brands", "Dell")
+    alice.post("/items/new", data={"name": "Latitude laptop", "category": "Laptop", "brand": "",
+                                   "asset_tag": "LIB-001", "condition": "Good"})
+    edit(alice, item(app), brand="Dell")  # the Add entry is from before the brand
+
+    def items_shown(query=""):
+        body = dana.get(f"/audit/?item={query}").text.split("<tbody>")[1]
+        return re.findall(r"<td>([^<]*)</td>\s*<td class=\"nowrap\">LIB-001</td>", body)
+
+    assert items_shown() == ["Dell Latitude laptop", "Latitude laptop"]  # newest first
+    assert items_shown("dell lat") == ["Dell Latitude laptop"]
+    assert items_shown("DELL") == ["Dell Latitude laptop"]
+    assert items_shown("latitude") == ["Dell Latitude laptop", "Latitude laptop"]
+
+
 def test_brand_is_optional_and_saved_when_chosen(app, alice, dana):
     add_entry(dana, "brands", "Dell")
 
@@ -169,8 +232,9 @@ def test_brand_is_optional_and_saved_when_chosen(app, alice, dana):
     assert item(app, "LIB-001")["brand"] is None
     assert item(app, "LIB-002")["brand"] == "Dell"
     page = " ".join(alice.get("/items/").text.split())
-    assert "<th>Category</th><th>Brand</th><th>Asset tag</th>" in page
-    assert "<td>Laptop</td> <td>Dell</td> <td>LIB-002</td>" in page
+    assert "<th>Name</th><th>Category</th><th>Asset tag</th>" in page  # no Brand column
+    assert '<td>Dell Item LIB-002</td> <td>Laptop</td> <td class="nowrap">LIB-002</td>' in page
+    assert '<td>Item LIB-001</td> <td>Laptop</td>' in page
     details = [r["details"] for r in run(app, "SELECT details FROM audit_log WHERE action = 'Add' ORDER BY id")]
     assert details == ["category: Laptop; condition: Good",
                        "category: Laptop; brand: Dell; condition: Good"]

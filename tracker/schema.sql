@@ -94,7 +94,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS checkout_one_open_per_item
 -- text, as they were at that moment, so entries stay readable after renames.
 -- user_id is empty for the command line; an entry is about an item, an
 -- account (target_...) or a list entry (list_entry, e.g. "Category: Laptop").
--- department is that item's or account's. Keep in step with migrations 3 and 5.
+-- department is that item's or account's. item_name and item_brand are as
+-- they were then. Keep in step with migrations 3, 5 and 6.
 CREATE TABLE IF NOT EXISTS audit_log (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     happened_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -108,7 +109,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
     details          TEXT NOT NULL DEFAULT '',
     target_user_id   INTEGER REFERENCES user_account (id),
     target_username  TEXT,
-    list_entry       TEXT
+    list_entry       TEXT,
+    item_brand       TEXT
 );
 
 -- Entries can only be added, never changed or deleted.

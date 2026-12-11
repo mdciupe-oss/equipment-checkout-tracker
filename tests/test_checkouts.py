@@ -727,10 +727,18 @@ def test_every_row_has_the_same_buttons_with_the_right_ones_greyed_out(app, alic
     assert enabled(page) == {"Reactivate"}
 
 
+def status_texts(page):
+    """The Status column of the equipment list, as words on screen; / is a line break."""
+    rows = page.split("<tbody>")[1].split("</tbody>")[0].split("<tr")[1:]
+    cells = [re.search(r'<td class="status">(.*?)</td>', row, re.S).group(1) for row in rows]
+    return [" ".join(re.sub(r"<(?!br)[^>]+>", " ", cell).replace("<br>", " / ").split()) for cell in cells]
+
+
 def test_list_shows_who_has_it_due_date_and_overdue(app, alice, set_today):
     check_out(alice, item(app)["id"])
     page = " ".join(alice.get("/items/").text.split())
-    assert "Checked out to alice, due 2026-12-15" in page
+    assert status_texts(page) == ["Checked out to alice / due 2026-12-15"]
+    assert '<span class="nowrap">due 2026-12-15</span>' in page  # never split at a hyphen
     assert "(by " not in page  # she checked it out herself
     assert OVERDUE_BADGE.decode() not in page
 
@@ -953,7 +961,7 @@ def test_list_shows_only_the_borrower_when_checked_out_for_someone_else(app, ali
 
     for client in (alice, colleague):
         page = " ".join(client.get("/items/").text.split())
-        assert "Checked out to alice, due 2026-12-15" in page
+        assert status_texts(page) == ["Checked out to alice / due 2026-12-15"]
         assert "(by " not in page  # who did it is in the audit log
 
 
@@ -962,12 +970,12 @@ def test_overdue_item_names_who_has_it(app, alice, colleague, set_today):
     set_today(date(2026, 12, 16))
 
     page = " ".join(colleague.get("/items/").text.split())
-    assert "Available, overdue from alice since 2026-12-15" in page
+    assert status_texts(page) == ["Overdue alice / due 2026-12-15"]
 
 
 def test_list_shows_overdue_item_as_available(app, alice, colleague, overdue_item):
     page = " ".join(colleague.get("/items/").text.split())
-    assert "Available, overdue from alice since 2026-12-15" in page
+    assert status_texts(page) == ["Overdue alice / due 2026-12-15"]  # the Check out button says it's available
     assert OVERDUE_BADGE.decode() in page
     assert enabled(page) == {"Check out", "Edit", "Retire"}
     assert enabled(alice.get("/items/").text) == {"Check out", "Return", "Edit", "Retire"}

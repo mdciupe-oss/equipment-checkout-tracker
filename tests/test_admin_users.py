@@ -213,6 +213,13 @@ def test_exactly_40_characters_is_fine(app, dana):
     assert create(dana, app, "x" * 40).status_code == 200
 
 
+def test_username_field_stops_at_40_characters(dana):
+    """The browser stops typing at 40; the server still checks (see too-long),
+    since a request can skip the form."""
+    page = dana.get("/admin/users/new").text
+    assert re.search(r'<input id="username" name="username" value="" maxlength="40"', page)
+
+
 def test_new_account_cannot_be_made_an_admin_from_the_form(app, dana):
     create(dana, app, role="admin")
 
@@ -419,7 +426,7 @@ def add_and_check_out(client, tag, borrower_id):
 
 def run_item_id(client, tag):
     page = client.get("/items/").text
-    return re.search(rf"<td>{tag}</td>.*?/items/(\d+)/", page, re.S).group(1)
+    return re.search(rf'<td class="nowrap">{tag}</td>.*?/items/(\d+)/', page, re.S).group(1)
 
 
 def test_deactivate_warns_about_items_still_checked_out(app, dana, alice):

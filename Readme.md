@@ -24,7 +24,7 @@ The demo starts again with fresh data, dated from that day, whenever the app res
 
 ## Highlights
 
-- **592 automated tests** (pytest). For the important rules, each test was confirmed to fail
+- **609 automated tests** (pytest). For the important rules, each test was confirmed to fail
   when its rule is deliberately broken.
 - **Deployed on Replit:** a Reserved VM with secrets management, and demo data rebuilt
   automatically on every start.
@@ -113,7 +113,7 @@ checkouts ended automatically; account changes and password resets; and every ch
 
 ## Tests
 
-592 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
+609 automated tests, run with one command (see below). Besides the expected behaviour, they cover:
 
 - **Refusals:** every rule is tested from both sides, including requests sent directly instead of
   through the page (another department's item, a missing CSRF token, an action behind a greyed-out button).

@@ -100,6 +100,7 @@ def test_add_records_user_action_item_and_time(app, alice):
         "item_id": 1, "item_name": "Laptop", "asset_tag": "LIB-001",
         "department": "Library", "details": "category: Computer; condition: Good",
         "target_user_id": None, "target_username": None, "list_entry": None,
+        "item_brand": None,  # no brand chosen
     }
 
 
@@ -428,8 +429,10 @@ def test_entry_shows_everything_with_utc_time(app, alice, dana):
 
     page = dana.get("/audit/").text
 
-    for text in ("alice", "Add", "Laptop", "LIB-001", "Library", "category: Computer; condition: Good"):
+    for text in ("alice", "Add", "Laptop", "Library"):
         assert f"<td>{text}</td>" in page
+    assert '<td class="nowrap">LIB-001</td>' in page
+    assert '<td class="details">category: Computer; condition: Good</td>' in page
     assert f'<time datetime="{when.replace(" ", "T")}Z">{when} UTC</time>' in page
 
 

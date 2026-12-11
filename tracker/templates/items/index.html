@@ -30,26 +30,26 @@
     <div class="table-scroll">
     <table>
       <thead>
-        <tr><th>Name</th><th>Category</th><th>Brand</th><th>Asset tag</th>{% if admin %}<th>Department</th>{% endif %}<th>Condition</th><th>Status</th><th>Actions</th></tr>
+        <tr><th>Name</th><th>Category</th><th>Asset tag</th>{% if admin %}<th>Department</th>{% endif %}<th>Condition</th><th>Status</th><th>Actions</th></tr>
       </thead>
       <tbody>
         {% for item in items %}
           {% set label = '"' ~ item.name ~ '" (asset tag ' ~ item.asset_tag ~ ')' %}
           <tr{% if item.status == "Retired" %} class="retired"{% elif item.overdue %} class="overdue"{% endif %}>
-            <td>{{ item.name }}</td>
+            <td>{% if item.brand %}{{ item.brand }} {% endif %}{{ item.name }}</td>
             <td>{{ item.category }}</td>
-            <td>{{ item.brand or "" }}</td>
-            <td>{{ item.asset_tag }}</td>
+            <td class="nowrap">{{ item.asset_tag }}</td>
             {% if admin %}<td>{{ item.department_name }}</td>{% endif %}
             <td>{{ item.condition }}</td>
-            <td>
+            <td class="status">
               {% if item.status == "Retired" %}
                 <span class="badge-retired">Retired</span>
               {% elif item.overdue %}
-                Available, overdue from {{ item.borrower }} since {{ item.due_date }}
-                <span class="badge-overdue">Overdue</span>
+                <span class="nowrap"><span class="badge-overdue">Overdue</span> {{ item.borrower }}</span><br>
+                <span class="nowrap">due {{ item.due_date }}</span>
               {% elif item.checked_out_by %}
-                Checked out to {{ item.borrower }}, due {{ item.due_date }}
+                Checked out to <span class="nowrap">{{ item.borrower }}</span><br>
+                <span class="nowrap">due {{ item.due_date }}</span>
               {% else %}
                 {{ item.status }}
               {% endif %}

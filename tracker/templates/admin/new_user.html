@@ -12,7 +12,7 @@
   <form method="post" novalidate data-unsaved-guard{% if errors %} data-start-dirty{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="username">Username</label>
-    <input id="username" name="username" value="{{ data.username }}" autocomplete="off" required autofocus>
+    <input id="username" name="username" value="{{ data.username }}" maxlength="{{ max_length }}" autocomplete="off" required autofocus>
     {% if errors.username %}<p class="error">{{ errors.username }}</p>{% endif %}
 
     <label for="department_id">Department</label>

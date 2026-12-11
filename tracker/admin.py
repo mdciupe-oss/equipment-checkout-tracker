@@ -179,6 +179,7 @@ def new_user():
 
     return render_template(
         "admin/new_user.html", data=data, errors=errors, departments=list_departments(),
+        max_length=auth.MAX_USERNAME_LENGTH,
     ), (400 if errors else 200)
 
 

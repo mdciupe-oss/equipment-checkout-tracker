@@ -241,6 +241,20 @@ def migration_5_lists(conn):
         conn.execute("ALTER TABLE audit_log ADD COLUMN list_entry TEXT")
 
 
+# --- Migration 6: the audit log keeps the item's brand ----------------------
+
+def migration_6_changes_data(conn):
+    """True if this database's audit_log has no item_brand column yet."""
+    return "item_brand" not in _columns(conn, "audit_log")
+
+
+def migration_6_audit_item_brand(conn):
+    """Add an empty item_brand column to audit_log. Existing entries keep it
+    empty: they can't be changed, and the brand then isn't known."""
+    if migration_6_changes_data(conn):
+        conn.execute("ALTER TABLE audit_log ADD COLUMN item_brand TEXT")
+
+
 # (version, "will it change existing data?" check, the migration itself)
 MIGRATIONS = [
     (1, migration_1_changes_data, migration_1_equipment_department),
@@ -248,6 +262,7 @@ MIGRATIONS = [
     (3, migration_3_changes_data, migration_3_audit_accounts),
     (4, migration_4_changes_data, migration_4_password_reset),
     (5, migration_5_changes_data, migration_5_lists),
+    (6, migration_6_changes_data, migration_6_audit_item_brand),
 ]
 LATEST_VERSION = MIGRATIONS[-1][0]
 

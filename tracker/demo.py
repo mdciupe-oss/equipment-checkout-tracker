@@ -145,8 +145,8 @@ def _log(when, actor, action, item_id=None, account_id=None, list_entry=None,
     if item_id is not None:
         db.execute(
             "INSERT INTO audit_log (happened_at, user_id, username, action, item_id,"
-            " item_name, asset_tag, department, details)"
-            " SELECT ?, ?, ?, ?, i.id, i.name, i.asset_tag, d.name, ?"
+            " item_name, item_brand, asset_tag, department, details)"
+            " SELECT ?, ?, ?, ?, i.id, i.name, i.brand, i.asset_tag, d.name, ?"
             " FROM equipment_item i JOIN department d ON d.id = i.department_id WHERE i.id = ?",
             (when, user_id, username, action, text, item_id))
     elif account_id is not None:

@@ -13,8 +13,8 @@
       <tbody>
         {% for c in checkouts %}
           <tr{% if c.overdue %} class="overdue"{% endif %}>
-            <td>{{ c.name }}</td>
-            <td>{{ c.asset_tag }}</td>
+            <td>{% if c.brand %}{{ c.brand }} {% endif %}{{ c.name }}</td>
+            <td class="nowrap">{{ c.asset_tag }}</td>
             {% if admin %}<td>{{ c.department_name }}</td>{% endif %}
             <td>{{ c.borrower }}</td>
             <td>{{ c.due_date }}{% if c.overdue %} <span class="badge-overdue">Overdue</span>{% endif %}</td>

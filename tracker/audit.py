@@ -72,8 +72,8 @@ def record(action, item_id, summary=None, **details):
     """
     get_db().execute(
         "INSERT INTO audit_log (user_id, username, action, item_id,"
-        " item_name, asset_tag, department, details)"
-        " SELECT ?, ?, ?, i.id, i.name, i.asset_tag, d.name, ?"
+        " item_name, item_brand, asset_tag, department, details)"
+        " SELECT ?, ?, ?, i.id, i.name, i.brand, i.asset_tag, d.name, ?"
         " FROM equipment_item i JOIN department d ON d.id = i.department_id"
         " WHERE i.id = ?",
         (*_actor(), action, _details(details, summary), item_id),
@@ -116,8 +116,10 @@ def search(filters, page):
         params.append(filters["action"])
     if filters["item"]:
         # instr, not LIKE: % and _ in the search text are ordinary characters.
+        # The name as shown, with its brand: "Dell", "Latitude", "Dell Latitude".
         conditions.append(
-            "(instr(lower(item_name), lower(?)) OR instr(lower(asset_tag), lower(?))"
+            "(instr(lower(COALESCE(item_brand || ' ', '') || item_name), lower(?))"
+            " OR instr(lower(asset_tag), lower(?))"
             " OR instr(lower(list_entry), lower(?)))")
         params += [filters["item"]] * 3
     rows = get_db().execute(

@@ -1,5 +1,6 @@
 """Migration 1: existing equipment gets a department, nothing is lost.
 Migration 2: checkouts can be marked as ended automatically, nothing is lost.
+Migrations 3 to 6: see the sections below.
 
 Each test builds a database with an OLD table structure (copied exactly from
 earlier commits), fills it, then starts the real app on it, which is when
@@ -273,7 +274,12 @@ def assert_kept(before, after, table):
     assert [row[:width] for row in after[table]] == before[table], table
 
 
+def undo_migration_6(conn):
+    conn.execute("ALTER TABLE audit_log DROP COLUMN item_brand")
+
+
 def undo_migration_5(conn):
+    undo_migration_6(conn)  # the later one first
     conn.execute("ALTER TABLE equipment_item DROP COLUMN brand")
     conn.execute("ALTER TABLE audit_log DROP COLUMN list_entry")
     conn.execute("DROP TABLE category")
@@ -374,7 +380,8 @@ def test_version_2_audit_entries_and_everything_else_are_kept(tmp_path, version_
 
     after = everything(version_2_db)
     assert query(version_2_db, "SELECT * FROM audit_log ORDER BY id") == [
-        entry + (None, None, None) for entry in OLD_ENTRIES]
+        # target account (migration 3), list entry (5), item brand (6): all empty
+        entry + (None, None, None, None) for entry in OLD_ENTRIES]
     assert_accounts_kept(before, version_2_db)
     for table in set(before) - {"audit_log", "user_account", "user_version"}:
         assert_kept(before, after, table)
@@ -546,11 +553,12 @@ def test_version_4_backup_then_second_run_changes_nothing(tmp_path, version_4_db
     after_first = everything(version_4_db)
     [backup] = tmp_path.glob("*.before-migration-5-*.sqlite")
     assert query(backup, f"SELECT {V4_ITEM_COLUMNS} FROM equipment_item ORDER BY id") == V4_ITEMS
+    backups_after_first = sorted(tmp_path.glob("*.before-migration-*.sqlite"))  # 5 and 6
 
     start_app(tmp_path, version_4_db)
 
     assert everything(version_4_db) == after_first
-    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert sorted(tmp_path.glob("*.before-migration-*.sqlite")) == backups_after_first
     assert run_migrations(str(version_4_db)) == []
 
 
@@ -586,6 +594,72 @@ def test_version_4_ends_up_with_the_same_structure_as_new(tmp_path, version_4_db
     start_app(tmp_path, version_4_db)
 
     assert structure(version_4_db) == structure(new_path)
+
+
+# --- Migration 6: the audit log keeps the item's brand -----------------------
+
+@pytest.fixture
+def version_5_db(version_4_db, tmp_path):
+    """version_4_db brought to version 5, with a brand on item 1 and audit
+    entries written before the audit log kept brands."""
+    run_migrations(str(version_4_db))  # to the latest...
+    conn = sqlite3.connect(version_4_db)  # ...then back to the version 5 shape
+    undo_migration_6(conn)
+    conn.execute("INSERT INTO brand (name) VALUES ('Dell')")
+    conn.execute("UPDATE equipment_item SET brand = 'Dell' WHERE id = 1")
+    conn.execute("PRAGMA user_version = 5")
+    conn.commit()
+    conn.close()
+    for backup in tmp_path.glob("*.before-migration-*.sqlite"):
+        backup.unlink()
+    return version_4_db
+
+
+def test_version_5_audit_entries_are_kept_without_a_brand(tmp_path, version_5_db):
+    before = everything(version_5_db)
+    assert before["audit_log"]  # there are entries to keep
+
+    start_app(tmp_path, version_5_db)
+
+    after = everything(version_5_db)
+    assert after["audit_log"] == [row + (None,) for row in before["audit_log"]]
+    for table in set(before) - {"audit_log", "user_version"}:
+        assert_kept(before, after, table)
+    assert query(version_5_db, "PRAGMA user_version") == [(LATEST_VERSION,)]
+
+
+def test_version_5_backup_then_second_run_changes_nothing(tmp_path, version_5_db):
+    start_app(tmp_path, version_5_db)
+    after_first = everything(version_5_db)
+    [backup] = tmp_path.glob("*.before-migration-6-*.sqlite")
+    assert query(backup, "PRAGMA user_version") == [(5,)]
+
+    start_app(tmp_path, version_5_db)
+
+    assert everything(version_5_db) == after_first
+    assert len(list(tmp_path.glob("*.before-migration-*.sqlite"))) == 1
+    assert run_migrations(str(version_5_db)) == []
+
+
+def test_version_5_new_audit_entries_keep_the_brand(tmp_path, version_5_db):
+    app = start_app(tmp_path, version_5_db)
+    client = app.test_client()
+    client.post("/auth/login", data={"username": "carol", "password": "carols-password"})
+
+    client.post("/items/1/edit", data={
+        "name": "Dell Laptop", "category": "laptop", "brand": "Dell",
+        "asset_tag": "LAP-001", "condition": "Fair"})
+
+    assert query(version_5_db, "SELECT item_name, item_brand FROM audit_log"
+                               " ORDER BY id DESC LIMIT 1") == [("Dell Laptop", "Dell")]
+
+
+def test_version_5_ends_up_with_the_same_structure_as_new(tmp_path, version_5_db):
+    new_path = tmp_path / "fresh.sqlite"
+    start_app(tmp_path, new_path)
+    start_app(tmp_path, version_5_db)
+
+    assert structure(version_5_db) == structure(new_path)
 
 
 # --- New databases --------------------------------------------------------

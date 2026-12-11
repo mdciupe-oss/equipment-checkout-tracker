@@ -3,8 +3,10 @@
 // re-shown after a rejected save (its values are on screen but not stored).
 // A submit button with data-disable-until-changed can only be clicked while
 // the form has unsaved changes; one with data-disable-until-complete only
-// while every required field has a value. (Without JavaScript they are always
-// enabled, and the server's own checks apply in any case.)
+// while every required field has a value. After a rejected save, both wait
+// until something is changed: the same values would be rejected again.
+// (Without JavaScript they are always enabled, and the server's own checks
+// apply in any case.)
 (function () {
   document.querySelectorAll("form[data-unsaved-guard]").forEach(function (form) {
     function snapshot() {
@@ -27,12 +29,16 @@
       });
     }
 
+    function sameAsRejected() {
+      return form.hasAttribute("data-start-dirty") && snapshot() === initial;
+    }
+
     function updateButtons() {
       untilChanged.forEach(function (button) {
-        button.disabled = !isDirty();
+        button.disabled = !isDirty() || sameAsRejected();
       });
       untilComplete.forEach(function (button) {
-        button.disabled = !isComplete();
+        button.disabled = !isComplete() || sameAsRejected();
       });
     }
 

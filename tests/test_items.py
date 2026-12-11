@@ -78,6 +78,35 @@ def test_missing_asset_tag_is_rejected(client, app):
     assert item_count(app) == 0
 
 
+@pytest.mark.parametrize("field, value, message", [
+    pytest.param("name", "x" * 61, b"Name can be at most 60 characters.", id="name"),
+    pytest.param("asset_tag", "X" * 21, b"Asset tag can be at most 20 characters.", id="asset-tag"),
+])
+def test_too_long_value_is_rejected(client, app, field, value, message):
+    response = client.post("/items/new", data=valid_item(**{field: value}))
+
+    assert response.status_code == 400
+    assert message in response.data
+    assert item_count(app) == 0
+
+
+def test_longest_name_and_asset_tag_are_fine(client, app):
+    client.post("/items/new", data=valid_item(name="x" * 60, asset_tag="X" * 20))
+
+    with app.app_context():
+        row = get_db().execute("SELECT name, asset_tag FROM equipment_item").fetchone()
+    assert (row["name"], row["asset_tag"]) == ("x" * 60, "X" * 20)
+
+
+def test_form_stops_typing_at_the_limits(client):
+    """The browser stops typing there; the server still checks (above),
+    since a request can skip the form."""
+    page = client.get("/items/new").text
+
+    assert '<input id="name" name="name" value="" maxlength="60" required>' in page
+    assert '<input id="asset_tag" name="asset_tag" value="" maxlength="20" required>' in page
+
+
 def test_rejected_form_keeps_entered_values(client):
     response = client.post("/items/new", data=valid_item(name=""))
 

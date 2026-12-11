@@ -79,7 +79,7 @@ def test_make_admin_is_recorded_in_the_audit_log(app, make_user, monkeypatch):
         "id": 1, "user_id": None, "username": "command line", "action": "Make admin",
         "item_id": None, "item_name": None, "asset_tag": None, "department": "Facilities",
         "details": "run as: server-person", "target_user_id": 1, "target_username": "alice",
-        "list_entry": None,
+        "list_entry": None, "item_brand": None,
     }
 
 

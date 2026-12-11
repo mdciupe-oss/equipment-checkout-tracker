@@ -1,6 +1,7 @@
-{# Admins only: show one department or all. Needs departments and chosen. #}
+{# Admins only: show one department or all. Needs departments and chosen.
+   The list updates as soon as a department is chosen (auto_submit.js). #}
 {% if g.user.role == "admin" %}
-  <form method="get" class="filters">
+  <form method="get" class="filters" data-auto-submit>
     <label>Department
       <select name="department">
         <option value="">All departments</option>
@@ -9,6 +10,6 @@
         {% endfor %}
       </select>
     </label>
-    <div class="actions"><button type="submit">Show</button></div>
+    <noscript><div class="actions"><button type="submit">Show</button></div></noscript>
   </form>
 {% endif %}

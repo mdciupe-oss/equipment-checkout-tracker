@@ -91,8 +91,10 @@ def _with_effective_status(row):
 
 
 def list_items(department_id=None):
-    """Every item the user may access, or only one department's."""
-    return _select_items("WHERE ? IS NULL OR i.department_id = ? ORDER BY i.name COLLATE NOCASE",
+    """Every item the user may access, or only one department's, in the order
+    the list shows them: by brand and name together ("Dell Latitude 5440")."""
+    return _select_items("WHERE ? IS NULL OR i.department_id = ?"
+                         " ORDER BY COALESCE(i.brand || ' ', '') || i.name COLLATE NOCASE, i.asset_tag",
                          [department_id, department_id])
 
 
@@ -242,6 +244,10 @@ def clean_item_form(form):
     }
 
 
+MAX_NAME_LENGTH = 60
+MAX_ASSET_TAG_LENGTH = 20
+
+
 def duplicate_tag_message(asset_tag):
     return f"Asset tag \"{asset_tag}\" is already in use."
 
@@ -256,6 +262,8 @@ def validate_item(data, item=None):
     errors = {}
     if not data["name"]:
         errors["name"] = "Name is required."
+    elif len(data["name"]) > MAX_NAME_LENGTH:
+        errors["name"] = f"Name can be at most {MAX_NAME_LENGTH} characters."
     if not data["category"]:
         errors["category"] = "Category is required."
     else:
@@ -272,6 +280,8 @@ def validate_item(data, item=None):
             data["brand"] = found
     if not data["asset_tag"]:
         errors["asset_tag"] = "Asset tag is required."
+    elif len(data["asset_tag"]) > MAX_ASSET_TAG_LENGTH:
+        errors["asset_tag"] = f"Asset tag can be at most {MAX_ASSET_TAG_LENGTH} characters."
     elif asset_tag_exists(data["asset_tag"], exclude_id=item and item["id"]):
         errors["asset_tag"] = duplicate_tag_message(data["asset_tag"])
     if data["condition"] not in CONDITIONS:
@@ -476,4 +486,5 @@ def render_form(data, errors, heading, submit_label, locked=False, retired=False
         locked=locked,
         retired=retired,
         disable_until_changed=disable_until_changed,
+        max_name=MAX_NAME_LENGTH, max_asset_tag=MAX_ASSET_TAG_LENGTH,
     ), status_code

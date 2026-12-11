@@ -66,8 +66,8 @@ def test_admin_sees_every_departments_equipment_with_its_department(people):
     page = text(dana, "/items/")
 
     assert "<th>Department</th>" in page
-    assert "<td>LIB-001</td> <td>Library</td>" in page
-    assert "<td>FAC-001</td> <td>Facilities</td>" in page
+    assert '<td class="nowrap">LIB-001</td> <td>Library</td>' in page
+    assert '<td class="nowrap">FAC-001</td> <td>Facilities</td>' in page
 
 
 def test_admin_sees_every_departments_checkouts(app, people):
@@ -77,8 +77,8 @@ def test_admin_sees_every_departments_checkouts(app, people):
 
     page = text(dana, "/checkouts/")
 
-    assert "<td>LIB-001</td> <td>Library</td>" in page
-    assert "<td>FAC-001</td> <td>Facilities</td>" in page
+    assert '<td class="nowrap">LIB-001</td> <td>Library</td>' in page
+    assert '<td class="nowrap">FAC-001</td> <td>Facilities</td>' in page
 
 
 def test_admin_sees_retired_items_of_other_departments(app, people):
@@ -134,6 +134,20 @@ def test_admin_can_show_one_department(app, people, path):
 
     assert "FAC-001" in page and "LIB-001" not in page
     assert f'<option value="{department_id(app, "Facilities")}" selected>Facilities</option>' in page
+
+
+@pytest.mark.parametrize("path", ["/items/", "/checkouts/"])
+def test_department_filter_applies_on_choice_with_show_only_without_javascript(people, path):
+    alice, bob, dana = people
+
+    page = dana.get(path).text
+    form = page.split('<form method="get" class="filters"')[1].split("</form>")[0]
+
+    assert form.startswith(" data-auto-submit>")
+    assert "auto_submit.js" in page
+    # The Show button is only for browsers with JavaScript turned off.
+    assert '<noscript><div class="actions"><button type="submit">Show</button></div></noscript>' in form
+    assert form.count("<button") == 1
 
 
 @pytest.mark.parametrize("value", ["", "9999", "abc", "' OR 1=1 --"])

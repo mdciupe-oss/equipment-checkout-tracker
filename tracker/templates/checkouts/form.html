@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Check out{% endblock %}
 {% block content %}
-  <h1>Check out {{ item.name }}</h1>
+  <h1>Check out: {% if item.brand %}{{ item.brand }} {% endif %}{{ item.name }}</h1>
   <p>Asset tag: {{ item.asset_tag }}<br>Department: {{ item.department_name }}</p>
 
   {% if errors %}

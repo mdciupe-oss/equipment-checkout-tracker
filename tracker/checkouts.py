@@ -24,7 +24,7 @@ def list_open_checkouts(department_id=None):
     scope, params = item_scope()
     return get_db().execute(
         "SELECT c.item_id, c.borrower, c.due_date,"
-        " i.name, i.asset_tag, d.name AS department_name, u.username AS checked_out_by,"
+        " i.name, i.brand, i.asset_tag, d.name AS department_name, u.username AS checked_out_by,"
         " c.checked_out_by AS checked_out_by_id"
         " FROM checkout c"
         " JOIN equipment_item i ON i.id = c.item_id"
@@ -33,7 +33,8 @@ def list_open_checkouts(department_id=None):
         " WHERE c.returned_at IS NULL"
         f" AND c.item_id IN (SELECT id FROM equipment_item WHERE {scope})"
         " AND (? IS NULL OR i.department_id = ?)"
-        " ORDER BY c.due_date, i.name COLLATE NOCASE",
+        # Same day: by the name as shown, as on the Equipment page.
+        " ORDER BY c.due_date, COALESCE(i.brand || ' ', '') || i.name COLLATE NOCASE, i.asset_tag",
         [*params, department_id, department_id],
     ).fetchall()
 

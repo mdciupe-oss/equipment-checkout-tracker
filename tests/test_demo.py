@@ -262,7 +262,8 @@ def test_demo_admin_sees_both_departments(demo_app):
 
 def test_overdue_item_is_flagged_and_can_be_taken_over(demo_app):
     client = logged_in_as(demo_app, demo.DEMO_USER)
-    assert "Available, overdue from sam since" in text(client.get("/items/"))
+    assert ('<span class="badge-overdue">Overdue</span> sam</span><br>'
+            in " ".join(text(client.get("/items/")).split()))
 
     response = client.post(f"/items/{item_id(demo_app, 'LIB-CAM-001')}/checkout", data={
         "borrower_id": str(user_id(demo_app, demo.DEMO_USER)),

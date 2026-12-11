@@ -47,12 +47,12 @@
               <td>{{ e.list_entry }}</td>
               <td></td>
             {% else %}
-              <td>{{ e.item_name }}</td>
-              <td>{{ e.asset_tag }}</td>
+              <td>{% if e.item_brand %}{{ e.item_brand }} {% endif %}{{ e.item_name }}</td>
+              <td class="nowrap">{{ e.asset_tag }}</td>
             {% endif %}
             <td>{{ e.username }}</td>
             <td>{{ e.department }}</td>
-            <td>{{ e.details }}</td>
+            <td class="details">{{ e.details }}</td>
           </tr>
         {% endfor %}
       </tbody>

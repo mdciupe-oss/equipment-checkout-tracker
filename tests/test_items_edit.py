@@ -108,6 +108,18 @@ def test_edit_missing_name_is_rejected(client, app, item, name):
     assert_unchanged(app, item)
 
 
+@pytest.mark.parametrize("field, value, message", [
+    pytest.param("name", "x" * 61, b"Name can be at most 60 characters.", id="name"),
+    pytest.param("asset_tag", "X" * 21, b"Asset tag can be at most 20 characters.", id="asset-tag"),
+])
+def test_edit_too_long_value_is_rejected(client, app, item, field, value, message):
+    response = client.post(edit_url(item), data=edited(item, **{field: value}))
+
+    assert response.status_code == 400
+    assert message in response.data
+    assert_unchanged(app, item)
+
+
 @pytest.mark.parametrize("category", ["", "   "])
 def test_edit_missing_category_is_rejected(client, app, item, category):
     response = client.post(edit_url(item), data=edited(item, category=category))
