@@ -81,6 +81,25 @@ def temporary_password(response):
     return re.search(r"<code>([^<]+)</code>", response.text).group(1)
 
 
+# --- Show password (eye button) ----------------------------------------------------
+
+def test_password_fields_get_the_eye_button(app, browser):
+    """show_password.js adds the button to every password field. What it does
+    in a browser (show, hide, hidden again before sending and after Back) was
+    checked in headless Edge; here: it's on both pages, and the fields are
+    sent hidden as before."""
+    login_page = app.test_client().get("/auth/login").text
+    password_page = browser().get("/auth/password").text
+
+    for page, fields in ((login_page, 1), (password_page, 3)):
+        assert "show_password.js" in page
+        assert page.count('type="password"') == fields
+    script = app.test_client().get("/static/show_password.js")
+    assert script.status_code == 200
+    assert 'addEventListener("submit"' in script.text  # hidden again before sending
+    assert 'addEventListener("pageshow"' in script.text  # and after Back
+
+
 # --- Change password ------------------------------------------------------------
 
 def test_change_password(app, browser):

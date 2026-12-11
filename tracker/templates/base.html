@@ -56,6 +56,15 @@
     .warning { background: #fff4ce; border: 1px solid #b58900; border-radius: 4px; padding: .25rem 1rem; margin: 1rem 0; }
     .temp-password code { font-size: 1.6rem; letter-spacing: .08em; padding: .3rem .6rem;
                           background: #f4f4f4; border: 1px solid #ccc; border-radius: 4px; }
+    /* The eye button inside a password field (show_password.js). */
+    .password-field { position: relative; display: inline-block; width: 18rem; max-width: 100%; }
+    .password-field input { width: 100%; padding-right: 2.4rem; }
+    .password-field input::-ms-reveal { display: none; } /* Edge's own eye: one is enough */
+    .show-password { position: absolute; top: 0; right: 0; bottom: 0; width: 2.2rem; margin: 0; padding: 0;
+                     display: flex; align-items: center; justify-content: center;
+                     background: none; border: none; color: #555; cursor: pointer; }
+    .show-password:hover { color: #111; }
+    .show-password:focus-visible { outline: 2px solid #4a6fa5; outline-offset: -2px; border-radius: 3px; }
     .badge-overdue { background: #b00020; color: #fff; padding: .1rem .45rem;
                      border-radius: 999px; font-size: .85em; font-weight: 600; }
   </style>
@@ -93,6 +102,7 @@
   <script src="{{ url_for('static', filename='clear_on_back.js') }}"></script>
   <script src="{{ url_for('static', filename='unsaved_changes.js') }}"></script>
   <script src="{{ url_for('static', filename='auto_submit.js') }}"></script>
+  <script src="{{ url_for('static', filename='show_password.js') }}"></script>
   {% if g.user %}<script src="{{ url_for('static', filename='idle_logout.js') }}"></script>{% endif %}
 </body>
 </html>

@@ -12,7 +12,7 @@
 [ ] The app runs at a public Replit link, and the README explains how to run it locally.
 [ ] Every add, edit, retire, reactivate, checkout, and return is recorded with the user, the action, the item, and the time.
 [ ] Only an admin can view the audit log.
-[ ] An admin can deactivate a user; a deactivated user cannot log in.
+[ ] An admin can deactivate a user; a deactivated user cannot log in. Items checked out to that user are returned automatically, and each return is recorded in the audit log.
 [ ] An admin can change a user’s department; items checked out to them in their old department are returned automatically, and each return is recorded in the audit log.
 [ ] An admin can view equipment in every department, including retired items, and edit or reactivate it.
 [ ] An item that's already checked out, retired, or needs repair cannot be checked out.

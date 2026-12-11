@@ -429,23 +429,56 @@ def run_item_id(client, tag):
     return re.search(rf'<td class="nowrap">{tag}</td>.*?/items/(\d+)/', page, re.S).group(1)
 
 
-def test_deactivate_warns_about_items_still_checked_out(app, dana, alice):
+def test_deactivating_returns_the_items_checked_out_to_the_account(app, dana, alice, make_user):
     alice_id = account(app, "alice")["id"]
-    add_and_check_out(alice, "LIB-001", alice_id)
+    make_user("bob")
     add_and_check_out(alice, "LIB-002", alice_id)
+    add_and_check_out(alice, "LIB-001", alice_id)
+    add_and_check_out(alice, "LIB-003", account(app, "bob")["id"])  # someone else's: stays
 
     page = dana.get("/admin/users/").text
     question = confirm_question(page, "deactivate", alice_id)
-    assert question == "Deactivate alice (Library)? 2 items are checked out to this account."
+    assert question == "Deactivate alice (Library)? 2 items checked out to this account will be returned."
     assert re.search(r"<td>alice</td>.*?<td>2</td>", page, re.S)
 
     response = dana.post(f"/admin/users/{alice_id}/deactivate", follow_redirects=True)
 
-    assert 'Deactivated "alice". 2 items are still checked out to this account.' in said(response)
-    assert log(app)[-1]["details"] == "open checkouts: 2"
-    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 2
-    dana.post(f"/items/{run_item_id(dana, 'LIB-001')}/return")  # an admin can still return them
-    assert run(app, "SELECT COUNT(*) AS n FROM checkout WHERE returned_at IS NULL")[0]["n"] == 1
+    assert said(response) == 'Deactivated "alice". Returned: Item LIB-001 (LIB-001), Item LIB-002 (LIB-002).'
+    assert run(app, "SELECT i.asset_tag, i.status FROM equipment_item i ORDER BY asset_tag") == [
+        {"asset_tag": "LIB-001", "status": "Available"}, {"asset_tag": "LIB-002", "status": "Available"},
+        {"asset_tag": "LIB-003", "status": "Checked out"}]
+    assert open_checkouts(app) == [{"asset_tag": "LIB-003", "borrower": "bob"}]
+    # Each return, then the deactivation, by the admin.
+    entries = run(app, "SELECT username, action, COALESCE(asset_tag, target_username) AS what, details"
+                       " FROM audit_log ORDER BY id DESC LIMIT 3")[::-1]
+    returns, deactivation = entries[:2], entries[2]
+    assert sorted(tuple(e.values()) for e in returns) == [
+        ("dana", "Return", "LIB-001", "done by admin (dana), for alice; reason: account deactivated"),
+        ("dana", "Return", "LIB-002", "done by admin (dana), for alice; reason: account deactivated")]
+    assert tuple(deactivation.values()) == ("dana", "Deactivate account", "alice", "items returned: 2")
+
+
+def test_deactivate_question_for_one_item(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+
+    question = confirm_question(dana.get("/admin/users/").text, "deactivate", alice_id)
+
+    assert question == "Deactivate alice (Library)? The item checked out to this account will be returned."
+
+
+def test_items_stay_checked_out_if_the_deactivation_fails(app, dana, alice):
+    alice_id = account(app, "alice")["id"]
+    add_and_check_out(alice, "LIB-001", alice_id)
+    run(app, "CREATE TRIGGER fail BEFORE INSERT ON audit_log WHEN NEW.action = 'Deactivate account'"
+             " BEGIN SELECT RAISE(ABORT, 'simulated failure'); END")
+
+    with pytest.raises(Exception, match="simulated failure"):
+        dana.post(f"/admin/users/{alice_id}/deactivate")
+
+    assert account(app, "alice")["is_active"] == 1
+    assert open_checkouts(app) == [{"asset_tag": "LIB-001", "borrower": "alice"}]
+    assert run(app, "SELECT status FROM equipment_item") == [{"status": "Checked out"}]
 
 
 def test_no_checkout_warning_when_nothing_is_checked_out(app, dana, alice):
